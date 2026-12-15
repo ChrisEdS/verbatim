@@ -45,6 +45,7 @@ export interface CallRecord {
   audioDurationFormatted?: string;
   audioUrl?: string;
   template?: MeetingTemplate;
+  trelloBoardUrl?: string;
 }
 
 export interface GoogleCliAuth {
@@ -74,4 +75,6 @@ export interface AppSettings {
   desktopMode?: boolean;
   windowStyle?: 'macos' | 'windows';
   googleCliAuth?: GoogleCliAuth;
+  trelloApiKey?: string;
+  trelloToken?: string;
 }

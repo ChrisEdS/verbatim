@@ -7,6 +7,7 @@ import { analyzeCallWithGemini, fileToInlinePart, GeminiCliStatus, GeminiError, 
 interface NewCallModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onRequestOpen?: () => void;
   onCallCreated: (newCall: CallRecord) => void;
   settings?: AppSettings;
   uiLanguage?: UiLanguage;
@@ -15,6 +16,7 @@ interface NewCallModalProps {
 export const NewCallModal: React.FC<NewCallModalProps> = ({
   isOpen,
   onClose,
+  onRequestOpen,
   onCallCreated,
   settings,
   uiLanguage = 'de'
@@ -90,8 +92,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       }
     };
   }, []);
-
-  if (!isOpen) return null;
 
   // Format MM:SS
   const formatTime = (sec: number) => {
@@ -487,8 +487,46 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     }
   };
 
+  const minimizeRecording = () => {
+    setActiveTab('record');
+    onClose();
+  };
+
+  const stopAndRestore = () => {
+    stopLiveRecording();
+    onRequestOpen?.();
+  };
+
+  if (!isOpen) {
+    if (!isRecording) return null;
+    return (
+      <div className="recording-dock" role="status" aria-live="polite">
+        <span className="rec-pulse" />
+        <div className="recording-dock-copy">
+          <strong>
+            {uiLanguage === 'en' ? 'Recording in background' : 'Aufnahme im Hintergrund'}
+          </strong>
+          <span>
+            {formatTime(recordSeconds)}
+            {liveTranscript ? ` · ${liveTranscript.slice(-48)}` : ''}
+          </span>
+        </div>
+        <button className="btn-secondary" style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }} onClick={() => onRequestOpen?.()}>
+          {uiLanguage === 'en' ? 'Show' : 'Anzeigen'}
+        </button>
+        <button
+          className="btn-primary"
+          style={{ backgroundColor: 'var(--danger)', fontSize: '0.75rem', padding: '0.3rem 0.6rem' }}
+          onClick={stopAndRestore}
+        >
+          {uiLanguage === 'en' ? 'Stop' : 'Beenden'}
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={isRecording ? minimizeRecording : onClose}>
       <div className="modal-content" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -519,7 +557,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
               </span>
             )}
           </div>
-          <button className="btn-icon" onClick={onClose}>✕</button>
+          <button className="btn-icon" onClick={isRecording ? minimizeRecording : onClose} title={isRecording ? (uiLanguage === 'en' ? 'Continue in background' : 'Im Hintergrund weiter') : undefined}>✕</button>
         </div>
 
         {isProcessing ? (
@@ -537,11 +575,10 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         ) : (
           <div>
             {/* Input tabs */}
-            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem' }}>
+            <div className="modal-source-tabs">
               <button
                 className={`btn-secondary ${activeTab === 'upload' ? 'btn-primary' : ''}`}
                 onClick={() => setActiveTab('upload')}
-                style={{ flex: 1, justifyContent: 'center' }}
               >
                 <UploadIcon size={16} />
                 <span>{t.tabUpload}</span>
@@ -549,7 +586,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
               <button
                 className={`btn-secondary ${activeTab === 'record' ? 'btn-primary' : ''}`}
                 onClick={() => setActiveTab('record')}
-                style={{ flex: 1, justifyContent: 'center' }}
               >
                 <MicIcon size={16} />
                 <span>{t.tabRecord}</span>
@@ -557,7 +593,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
               <button
                 className={`btn-secondary ${activeTab === 'transcript' ? 'btn-primary' : ''}`}
                 onClick={() => setActiveTab('transcript')}
-                style={{ flex: 1, justifyContent: 'center' }}
               >
                 <FileTextIcon size={16} />
                 <span>{t.tabImport}</span>
@@ -643,13 +678,21 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                       </p>
                     )}
 
-                    <button
-                      className="btn-primary"
-                      style={{ backgroundColor: 'var(--danger)' }}
-                      onClick={stopLiveRecording}
-                    >
-                      Aufnahme beenden
-                    </button>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      <button
+                        className="btn-secondary"
+                        onClick={minimizeRecording}
+                      >
+                        {uiLanguage === 'en' ? 'Continue in background' : 'Im Hintergrund weiter'}
+                      </button>
+                      <button
+                        className="btn-primary"
+                        style={{ backgroundColor: 'var(--danger)' }}
+                        onClick={stopLiveRecording}
+                      >
+                        Aufnahme beenden
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div>
@@ -753,7 +796,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 />
               </div>
 
-              <div style={{ display: 'flex', gap: '1rem' }}>
+              <div className="form-row">
                 <div style={{ flex: 2 }}>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
                     {t.fieldParticipants}
@@ -801,18 +844,18 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 </div>
               )}
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.25rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+              <div className="modal-footer">
+                <span className="modal-footer-meta">
                   <SparklesIcon size={14} style={{ color: 'var(--accent)' }} />
                   {uiLanguage === 'en' ? 'Provider:' : 'KI-Provider:'}{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>
+                  <strong>
                     {cliReady
                       ? (settings?.geminiModel || cliStatus?.defaultModel || 'gemini-3.1-flash-lite')
                       : (uiLanguage === 'en' ? 'Gemini CLI required' : 'Gemini CLI erforderlich')}
                   </strong>
                 </span>
 
-                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                <div className="modal-footer-actions">
                   <button className="btn-secondary" onClick={onClose}>
                     {t.cancel}
                   </button>

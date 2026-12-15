@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { AppSettings, CallRecord, ActionItem } from '../types';
 import { UiLanguage, translations } from '../data/translations';
 import { GeminiError, translateCallWithGemini } from '../services/gemini';
+import { buildSharedNote, MAILTO_SAFE_LENGTH, mailtoUrl } from '../services/share';
+import { createTrelloBoardForCall, hasTrelloCredentials, TrelloError } from '../services/trello';
 import {
   ArrowLeftIcon,
   PlayIcon,
@@ -15,7 +17,8 @@ import {
   CalendarIcon,
   UsersIcon,
   SparklesIcon,
-  SalesforceIcon
+  SalesforceIcon,
+  TrashIcon
 } from './Icons';
 
 interface CallDetailProps {
@@ -24,6 +27,7 @@ interface CallDetailProps {
   onUpdateCall: (updatedCall: CallRecord) => void;
   uiLanguage?: UiLanguage;
   settings?: AppSettings;
+  onOpenSettings?: () => void;
 }
 
 export const CallDetail: React.FC<CallDetailProps> = ({
@@ -31,7 +35,8 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   onBack,
   onUpdateCall,
   uiLanguage = 'de',
-  settings
+  settings,
+  onOpenSettings
 }) => {
   const t = translations[uiLanguage].callDetail;
   const [activeTab, setActiveTab] = useState<'summary' | 'todos' | 'transcript'>('summary');
@@ -42,6 +47,11 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   const [filterPriority, setFilterPriority] = useState<string>('all');
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [isTranslating, setIsTranslating] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailTo, setEmailTo] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailBody, setEmailBody] = useState('');
+  const [trelloBusy, setTrelloBusy] = useState(false);
 
   // New todo inputs
   const [isAddingTodo, setIsAddingTodo] = useState(false);
@@ -105,6 +115,22 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     setIsAddingTodo(false);
   };
 
+  const handleUpdateTodo = (todoId: string, patch: Partial<ActionItem>) => {
+    onUpdateCall({
+      ...call,
+      actionItems: call.actionItems.map(item =>
+        item.id === todoId ? { ...item, ...patch } : item
+      )
+    });
+  };
+
+  const handleDeleteTodo = (todoId: string) => {
+    onUpdateCall({
+      ...call,
+      actionItems: call.actionItems.filter(item => item.id !== todoId)
+    });
+  };
+
   // Edit executive summary
   const handleEditSummary = (newText: string) => {
     onUpdateCall({
@@ -116,74 +142,77 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     });
   };
 
-  // Export functions
+  const sharedNote = buildSharedNote(call, uiLanguage);
+
   const handleExportMarkdown = () => {
-    const mdContent = `# ${call.title}
-**Datum:** ${call.date}
-**Dauer:** ${call.audioDurationFormatted || `${call.duration}s`}
-**Teilnehmer:** ${call.participants.join(', ')}
-
----
-
-## Kurzfassung
-${call.summary.executiveSummary}
-
-## Wichtigste Themen
-${call.summary.keyTopics.map(t => `- ${t}`).join('\n')}
-
-## Entscheidungen
-${call.summary.decisions.map(d => `- ${d}`).join('\n')}
-
-## Action Items (To-Dos)
-| Aufgabe | Verantwortlich | Fälligkeit | Priorität | Status |
-|---|---|---|---|---|
-${call.actionItems.map(a => `| ${a.task} | ${a.assignee} | ${a.dueDate} | ${a.priority} | ${a.completed ? 'Erledigt' : 'Offen'} |`).join('\n')}
-
-## Offene Fragen & Risiken
-${call.summary.openQuestions.map(q => `- ${q}`).join('\n')}
-
-## Nächste Schritte
-${call.summary.nextSteps.map(s => `- ${s}`).join('\n')}
-
----
-*Generiert mit CallSummarizer*
-`;
-
-    const blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8;' });
+    const blob = new Blob([sharedNote.markdown], { type: 'text/markdown;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `${call.title.replace(/\s+/g, '_')}_Summary.md`);
+    link.setAttribute('download', `${call.title.replace(/\s+/g, '_')}_Notes.md`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-
-    showNotification('Markdown-Datei heruntergeladen!');
+    showNotification(uiLanguage === 'en' ? 'Markdown downloaded.' : 'Markdown-Datei heruntergeladen!');
   };
 
-  const handleCopyEmail = () => {
-    const emailBody = `Hallo Team,
+  const handleCopyNote = async () => {
+    await navigator.clipboard?.writeText(sharedNote.body);
+    showNotification(t.copySuccess);
+  };
 
-hier ist die strukturierte Zusammenfassung unseres Calls "${call.title}" vom ${call.date}:
+  const handleOpenEmailDraft = () => {
+    setEmailTo('');
+    setEmailSubject(sharedNote.subject);
+    setEmailBody(sharedNote.body);
+    setEmailOpen(true);
+  };
 
-KERNAUSSAGEN:
-${call.summary.executiveSummary}
+  const handleSendMailto = async () => {
+    const url = mailtoUrl(emailTo, emailSubject, emailBody);
+    if (url.length > MAILTO_SAFE_LENGTH) {
+      await navigator.clipboard?.writeText(emailBody);
+      window.location.href = mailtoUrl(emailTo, emailSubject, '');
+      showNotification(t.emailCopiedLong);
+    } else {
+      window.location.href = url;
+    }
+    setEmailOpen(false);
+  };
 
-BESCHLÜSSE:
-${call.summary.decisions.map(d => `• ${d}`).join('\n')}
-
-OFFENE ACTION ITEMS:
-${call.actionItems.map(a => `• [${a.completed ? 'X' : ' '}] ${a.task} (${a.assignee}, Fällig: ${a.dueDate}, Priorität: ${a.priority})`).join('\n')}
-
-NÄCHSTE SCHRITTE:
-${call.summary.nextSteps.map(s => `• ${s}`).join('\n')}
-
-Beste Grüße,
-CallSummarizer
-`;
-
-    navigator.clipboard?.writeText(emailBody);
-    showNotification('E-Mail Zusammenfassung in die Zwischenablage kopiert!');
+  const handleTrello = async () => {
+    if (call.trelloBoardUrl) {
+      window.open(call.trelloBoardUrl, '_blank', 'noopener');
+      return;
+    }
+    if (!hasTrelloCredentials(settings?.trelloApiKey, settings?.trelloToken)) {
+      showNotification(
+        uiLanguage === 'en'
+          ? 'Add Trello key and token in Settings first.'
+          : 'Bitte zuerst Trello-Schlüssel und Token unter Einstellungen eintragen.'
+      );
+      onOpenSettings?.();
+      return;
+    }
+    setTrelloBusy(true);
+    try {
+      const url = await createTrelloBoardForCall(
+        call,
+        settings?.trelloApiKey || '',
+        settings?.trelloToken || '',
+        uiLanguage
+      );
+      onUpdateCall({ ...call, trelloBoardUrl: url });
+      window.open(url, '_blank', 'noopener');
+      showNotification(uiLanguage === 'en' ? 'Trello board created.' : 'Trello-Board erstellt.');
+    } catch (err) {
+      const message = err instanceof TrelloError
+        ? err.message
+        : (uiLanguage === 'en' ? 'Trello request failed.' : 'Trello-Anfrage fehlgeschlagen.');
+      showNotification(message);
+    } finally {
+      setTrelloBusy(false);
+    }
   };
 
   const handlePrintPDF = () => {
@@ -288,6 +317,48 @@ ${todosStr}`;
 
   return (
     <div>
+      {emailOpen && (
+        <div className="modal-overlay" onClick={() => setEmailOpen(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 560 }}>
+            <div className="modal-header">
+              <h2 className="modal-title">{t.emailText}</h2>
+              <button className="btn-icon" onClick={() => setEmailOpen(false)}>✕</button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.3rem' }}>{t.emailTo}</label>
+                <input
+                  type="email"
+                  style={{ width: '100%' }}
+                  placeholder="team@example.com"
+                  value={emailTo}
+                  onChange={e => setEmailTo(e.target.value)}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.3rem' }}>{t.emailSubject}</label>
+                <input
+                  type="text"
+                  style={{ width: '100%' }}
+                  value={emailSubject}
+                  onChange={e => setEmailSubject(e.target.value)}
+                />
+              </div>
+              <textarea
+                rows={10}
+                style={{ width: '100%', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}
+                value={emailBody}
+                onChange={e => setEmailBody(e.target.value)}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                <button className="btn-secondary" onClick={() => setEmailOpen(false)}>{t.cancel}</button>
+                <button className="btn-primary" onClick={handleSendMailto}>{t.emailOpen}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {copyFeedback && (
         <div style={{
           position: 'fixed',
@@ -331,7 +402,7 @@ ${todosStr}`;
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div className="detail-actions">
             <select
               value={activeLanguage}
               onChange={e => handleLanguageChange(e.target.value as 'de' | 'en')}
@@ -348,30 +419,43 @@ ${todosStr}`;
               </span>
             )}
 
-            <button className="btn-secondary" onClick={handleCopySalesforce} title="Technische Summary für Salesforce kopieren">
-              <SalesforceIcon size={16} style={{ color: '#00a1e0' }} />
-              <span>{t.salesforcePost}</span>
+            <button className="btn-secondary" onClick={handleCopyNote} title={t.copyNote}>
+              <CopyIcon size={16} />
+              <span>{t.copyNote}</span>
             </button>
 
-            <button className="btn-secondary" onClick={handleCopyEmail} title="Für E-Mail kopieren">
-              <CopyIcon size={16} />
+            <button className="btn-secondary" onClick={handleOpenEmailDraft} title={t.emailText}>
+              <ShareIcon size={16} />
               <span>{t.emailText}</span>
             </button>
 
-            <button className="btn-secondary" onClick={handleExportMarkdown} title="Als Markdown exportieren">
+            <button className="btn-secondary" onClick={handleExportMarkdown} title={t.markdown}>
               <DownloadIcon size={16} />
               <span>{t.markdown}</span>
             </button>
 
-            <button className="btn-secondary" onClick={handlePrintPDF} title="Als PDF drucken / speichern">
-              <ShareIcon size={16} />
+            <button className="btn-secondary" onClick={handlePrintPDF} title={t.pdf}>
               <span>{t.pdf}</span>
+            </button>
+
+            <button
+              className="btn-secondary"
+              onClick={handleTrello}
+              disabled={trelloBusy}
+              title={t.trelloBoard}
+            >
+              <span>{call.trelloBoardUrl ? (uiLanguage === 'en' ? 'Open Trello' : 'Trello öffnen') : t.trelloBoard}</span>
+            </button>
+
+            <button className="btn-secondary" onClick={handleCopySalesforce} title="Technische Summary für Salesforce kopieren">
+              <SalesforceIcon size={16} style={{ color: '#00a1e0' }} />
+              <span>{t.salesforcePost}</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Synchronized Audio Player */}
+      {(call.audioUrl || call.duration > 0) && (
       <div className="audio-player-card">
         {call.audioUrl && (
           <audio
@@ -433,6 +517,7 @@ ${todosStr}`;
           </div>
         </div>
       </div>
+      )}
 
       {/* Tabs */}
       <div className="tabs-container">
@@ -464,6 +549,16 @@ ${todosStr}`;
       {/* Tab: Summary */}
       {activeTab === 'summary' && (
         <div className="print-summary">
+          <div className="section-card">
+            <h3 className="section-title">{t.notes}</h3>
+            <textarea
+              style={{ width: '100%', minHeight: 110, lineHeight: 1.6 }}
+              placeholder={t.notesPlaceholder}
+              value={call.notes || ''}
+              onChange={e => onUpdateCall({ ...call, notes: e.target.value })}
+            />
+          </div>
+
           {/* Executive Summary */}
           <div className="section-card">
             <h3 className="section-title">
@@ -690,6 +785,7 @@ ${todosStr}`;
               </button>
             </div>
           ) : (
+            <div className="table-scroll">
             <table className="todos-table">
               <thead>
                 <tr>
@@ -698,6 +794,7 @@ ${todosStr}`;
                   <th>Verantwortliche Person</th>
                   <th>Fälligkeitsdatum</th>
                   <th>Priorität</th>
+                  <th style={{ width: 40 }}></th>
                 </tr>
               </thead>
               <tbody>
@@ -711,28 +808,55 @@ ${todosStr}`;
                         style={{ cursor: 'pointer', width: 16, height: 16 }}
                       />
                     </td>
-                    <td className={`todo-task ${item.completed ? 'completed' : ''}`}>
-                      {item.task}
+                    <td>
+                      <input
+                        type="text"
+                        className={`todo-task ${item.completed ? 'completed' : ''}`}
+                        style={{ width: '100%', background: 'transparent', border: '1px solid transparent' }}
+                        value={item.task}
+                        onChange={e => handleUpdateTodo(item.id, { task: e.target.value })}
+                      />
                     </td>
                     <td>
-                      <span className="avatar-pill">{item.assignee}</span>
+                      <input
+                        type="text"
+                        style={{ width: '100%', background: 'transparent', border: '1px solid transparent' }}
+                        value={item.assignee}
+                        onChange={e => handleUpdateTodo(item.id, { assignee: e.target.value })}
+                      />
                     </td>
-                    <td>{item.dueDate}</td>
                     <td>
-                      <span className={`badge ${
-                        item.priority === 'Hoch'
-                          ? 'badge-red'
-                          : item.priority === 'Mittel'
-                          ? 'badge-orange'
-                          : 'badge-blue'
-                      }`}>
-                        {item.priority}
-                      </span>
+                      <input
+                        type="text"
+                        style={{ width: '100%', background: 'transparent', border: '1px solid transparent' }}
+                        value={item.dueDate}
+                        onChange={e => handleUpdateTodo(item.id, { dueDate: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <select
+                        value={item.priority}
+                        onChange={e => handleUpdateTodo(item.id, { priority: e.target.value as ActionItem['priority'] })}
+                      >
+                        <option value="Hoch">Hoch</option>
+                        <option value="Mittel">Mittel</option>
+                        <option value="Niedrig">Niedrig</option>
+                      </select>
+                    </td>
+                    <td>
+                      <button
+                        className="btn-icon"
+                        title={t.deleteTodo}
+                        onClick={() => handleDeleteTodo(item.id)}
+                      >
+                        <TrashIcon size={14} />
+                      </button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       )}
@@ -740,7 +864,7 @@ ${todosStr}`;
       {/* Tab: Transcript & Diarization */}
       {activeTab === 'transcript' && (
         <div className="section-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <div className="section-heading-row">
             <h3 className="section-title" style={{ margin: 0 }}>
               Transkript mit Sprecher-Trennung (Diarization)
             </h3>

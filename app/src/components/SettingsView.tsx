@@ -3,6 +3,7 @@ import { AppSettings } from '../types';
 import { SettingsIcon, SparklesIcon, CheckCircleIcon, MonitorIcon, CopyIcon, SunIcon, MoonIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
 import { GeminiCliStatus, getGeminiCliStatus } from '../services/gemini';
+import { trelloAuthorizeUrl } from '../services/trello';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -55,7 +56,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         {/* Production Status Card */}
         <div className="section-card" style={{ borderLeft: '4px solid var(--success)', padding: '0.75rem 1rem', marginBottom: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+          <div className="settings-status-head">
             <h3 className="section-title" style={{ marginBottom: 0, fontSize: '0.95rem' }}>
               <CheckCircleIcon size={16} style={{ color: cliReady || formData.geminiApiKey?.trim() ? 'var(--success)' : 'var(--text-muted)' }} />
               Gemini-Verbindung
@@ -98,7 +99,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
+            <div className="form-row" style={{ alignItems: 'flex-start' }}>
               <div style={{ flex: 1 }}>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
                   Bevorzugter KI-Provider
@@ -131,7 +132,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+            <div className="settings-key-grid">
               <div style={{
                 padding: '0.5rem',
                 borderRadius: '6px',
@@ -185,6 +186,65 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={e => setFormData({ ...formData, anthropicApiKey: e.target.value })}
                 />
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="section-card" style={{ padding: '0.75rem 1rem', marginBottom: 0 }}>
+          <h3 className="section-title" style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>
+            Trello
+          </h3>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+            {uiLanguage === 'en'
+              ? 'Create an API key, then generate a never-expiring token. Each note becomes one board with a card per task.'
+              : 'Erstelle einen API-Schlüssel und danach ein Token ohne Ablauf. Jede Notiz wird ein Board, jede Aufgabe eine Karte.'}
+          </p>
+          <div className="settings-key-grid">
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                Trello API Key
+              </label>
+              <input
+                type="password"
+                placeholder="API key"
+                style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                value={formData.trelloApiKey || ''}
+                onChange={e => setFormData({ ...formData, trelloApiKey: e.target.value })}
+              />
+              <a
+                href="https://trello.com/power-ups/admin"
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontSize: '0.75rem', color: 'var(--accent)', display: 'inline-block', marginTop: '0.35rem' }}
+              >
+                trello.com/power-ups/admin
+              </a>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                Trello Token
+              </label>
+              <input
+                type="password"
+                placeholder="Token"
+                style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                value={formData.trelloToken || ''}
+                onChange={e => setFormData({ ...formData, trelloToken: e.target.value })}
+              />
+              {formData.trelloApiKey?.trim() ? (
+                <a
+                  href={trelloAuthorizeUrl(formData.trelloApiKey.trim())}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: '0.75rem', color: 'var(--accent)', display: 'inline-block', marginTop: '0.35rem' }}
+                >
+                  {uiLanguage === 'en' ? 'Generate token (never expires)' : 'Token erzeugen (ohne Ablauf)'}
+                </a>
+              ) : (
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'inline-block', marginTop: '0.35rem' }}>
+                  {uiLanguage === 'en' ? 'Enter the API key to open the token link.' : 'Zuerst den API-Schlüssel eintragen, dann Token-Link öffnen.'}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -252,7 +312,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.8rem' }}>
-            <div style={{ padding: '0.5rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className="path-row">
               <div>
                 <strong style={{ color: 'var(--text-primary)', marginRight: '0.5rem' }}>📁 Lokaler Pfad:</strong>
                 <code style={{ fontSize: '0.75rem', color: 'var(--accent)' }}>/Users/cscherm/Documents/Github/call-recorder</code>
@@ -289,7 +349,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.5rem' }}>
+        <div className="settings-form-actions">
           <button
             type="button"
             className="btn-secondary"

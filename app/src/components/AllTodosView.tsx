@@ -97,7 +97,7 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
       </div>
 
       {/* Table */}
-      <div className="section-card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="section-card table-scroll" style={{ padding: 0 }}>
         <table className="todos-table">
           <thead>
             <tr>

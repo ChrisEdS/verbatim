@@ -34,6 +34,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       call.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       call.participants.some(p => p.toLowerCase().includes(searchTerm.toLowerCase())) ||
       call.summary.executiveSummary.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      Boolean(call.notes && call.notes.toLowerCase().includes(searchTerm.toLowerCase())) ||
       Boolean(call.summary.technicalSummary && call.summary.technicalSummary.toLowerCase().includes(searchTerm.toLowerCase()));
 
     const matchesLang = languageFilter === 'all' || call.language === languageFilter;

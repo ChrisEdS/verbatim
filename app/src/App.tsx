@@ -8,6 +8,7 @@ import { CallDetail } from './components/CallDetail';
 import { AllTodosView } from './components/AllTodosView';
 import { SettingsView } from './components/SettingsView';
 import { NewCallModal } from './components/NewCallModal';
+import { NewNoteModal } from './components/NewNoteModal';
 
 const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: 'gemini-cli',
@@ -121,6 +122,7 @@ export const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<'dashboard' | 'todos' | 'settings'>('dashboard');
   const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
 
   const selectedCall = calls.find(c => c.id === selectedCallId);
 
@@ -174,6 +176,7 @@ export const App: React.FC = () => {
           setSelectedCallId(null);
         }}
         openNewCallModal={() => setIsModalOpen(true)}
+        openNewNoteModal={() => setIsNoteModalOpen(true)}
         openTodosCount={openTodosCount}
         uiLanguage={uiLanguage}
         setUiLanguage={setUiLanguage}
@@ -189,6 +192,10 @@ export const App: React.FC = () => {
             onUpdateCall={handleUpdateCall}
             uiLanguage={uiLanguage}
             settings={settings}
+            onOpenSettings={() => {
+              setSelectedCallId(null);
+              setCurrentView('settings');
+            }}
           />
         ) : currentView === 'dashboard' ? (
           <Dashboard
@@ -220,8 +227,16 @@ export const App: React.FC = () => {
       <NewCallModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
+        onRequestOpen={() => setIsModalOpen(true)}
         onCallCreated={handleCallCreated}
         settings={settings}
+        uiLanguage={uiLanguage}
+      />
+
+      <NewNoteModal
+        isOpen={isNoteModalOpen}
+        onClose={() => setIsNoteModalOpen(false)}
+        onNoteCreated={handleCallCreated}
         uiLanguage={uiLanguage}
       />
     </div>
