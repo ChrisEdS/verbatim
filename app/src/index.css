@@ -290,31 +290,31 @@ input:focus, textarea:focus, select:focus {
 /* Metrics Cards */
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 1rem;
-  margin-bottom: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
 }
 
 .metric-card {
   background-color: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  padding: 1.25rem;
+  padding: 0.75rem 1rem;
   box-shadow: var(--shadow-sm);
 }
 
 .metric-label {
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   color: var(--text-secondary);
   font-weight: 500;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.25rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
 .metric-value {
-  font-size: 1.75rem;
+  font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -811,12 +811,16 @@ input:focus, textarea:focus, select:focus {
 }
 
 @media print {
-  .navbar, .audio-player-card, .tabs-container, .btn-primary, .btn-secondary, .back-btn {
+  .navbar, .audio-player-card, .tabs-container, .btn-primary, .btn-secondary, .back-btn, .detail-title-row > div:last-child {
     display: none !important;
   }
   body {
     background-color: white !important;
     color: black !important;
+  }
+  .print-summary,
+  .print-summary .section-card {
+    display: block !important;
   }
   .section-card {
     border: none !important;

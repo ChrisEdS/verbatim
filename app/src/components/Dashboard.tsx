@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CallRecord } from '../types';
-import { SearchIcon, CalendarIcon, UsersIcon, ClockIcon, CheckCircleIcon, SparklesIcon, TrashIcon } from './Icons';
+import { SearchIcon, ClockIcon, CheckCircleIcon, SparklesIcon, TrashIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
 
 interface DashboardProps {
@@ -47,7 +47,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <div className="metrics-grid">
         <div className="metric-card">
           <div className="metric-label">
-            <span>{t.recordedCalls}</span>
+            <span>Erfasste Calls gesamt</span>
             <ClockIcon size={16} />
           </div>
           <div className="metric-value">{totalCalls}</div>
@@ -55,20 +55,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         <div className="metric-card">
           <div className="metric-label">
-            <span>{t.openTodos}</span>
+            <span>Gesamte Call-Dauer</span>
+            <ClockIcon size={16} />
+          </div>
+          <div className="metric-value">{totalMinutes} min</div>
+        </div>
+
+        <div className="metric-card">
+          <div className="metric-label">
+            <span>Offene Action Items</span>
             <CheckCircleIcon size={16} />
           </div>
           <div className="metric-value" style={{ color: openTodosCount > 0 ? 'var(--warning)' : 'var(--success)' }}>
-            {openTodosCount}
+            {openTodosCount} / {calls.reduce((acc, c) => acc + c.actionItems.length, 0)}
           </div>
         </div>
 
         <div className="metric-card">
           <div className="metric-label">
-            <span>{t.savedTime}</span>
+            <span>KI-Modell & Provider</span>
             <SparklesIcon size={16} />
           </div>
-          <div className="metric-value">~{totalMinutes * 3} {t.minutes}</div>
+          <div className="metric-value" style={{ fontSize: '1.1rem' }}>Gemini 1.5 Pro</div>
         </div>
       </div>
 
@@ -78,7 +86,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <SearchIcon size={16} />
           <input
             type="text"
-            placeholder={t.searchPlaceholder}
+            placeholder="Calls nach Titel, Teilnehmern oder Inhalten durchsuchen... (⌘K)"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
@@ -89,9 +97,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             value={languageFilter}
             onChange={e => setLanguageFilter(e.target.value as any)}
           >
-            <option value="all">{t.filterAllLanguages}</option>
-            <option value="de">{t.filterGermanOnly}</option>
-            <option value="en">{t.filterEnglishOnly}</option>
+            <option value="all">Alle Sprachen</option>
+            <option value="de">Nur Deutsch</option>
+            <option value="en">Nur Englisch</option>
+          </select>
+          <select defaultValue="all">
+            <option value="all">Alle Status</option>
+            <option value="open">Offene To-Dos</option>
+            <option value="done">Erledigt</option>
           </select>
         </div>
       </div>
@@ -116,16 +129,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div>
                   <div className="call-card-header">
                     <div className="call-meta">
-                      <span className="badge badge-blue">
+                      <span>{call.date} • 02:00</span>
+                      <span className="badge badge-blue" style={{ padding: '0.1rem 0.3rem', fontSize: '0.65rem' }}>
                         {call.language.toUpperCase()}
-                      </span>
-                      <span>
-                        <CalendarIcon size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
-                        {call.date}
-                      </span>
-                      <span>
-                        <ClockIcon size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
-                        {call.audioDurationFormatted || `${Math.floor(call.duration / 60)}m`}
                       </span>
                     </div>
 
@@ -137,24 +143,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                 <div className="call-card-footer">
                   <div className="participants-avatars">
-                    {call.participants.slice(0, 2).map((p, idx) => (
+                    {call.participants.map((p, idx) => (
                       <span key={idx} className="avatar-pill">
                         {p.split(' ')[0]}
                       </span>
                     ))}
-                    {call.participants.length > 2 && (
-                      <span className="avatar-pill">+{call.participants.length - 2}</span>
-                    )}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                    <span className={`badge ${pendingTodos > 0 ? 'badge-orange' : 'badge-green'}`}>
-                      {pendingTodos} {t.todosCount}
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      {pendingTodos} To-Dos
                     </span>
 
                     <button
                       className="btn-icon"
-                      style={{ width: 28, height: 28 }}
+                      style={{ width: 24, height: 24, border: 'none', background: 'transparent' }}
                       title={t.deleteCall}
                       onClick={(e) => onDeleteCall(call.id, e)}
                     >

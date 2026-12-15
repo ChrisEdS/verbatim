@@ -95,9 +95,10 @@ Der Produktions-Bundle befindet sich anschließend in `app/dist/index.html`.
 cd app
 npx serve dist
 # oder mit Python:
-python3 -m http.server 8080 --directory dist
+python3 -m http.server 8081 --directory dist
 ```
-Öffne anschließend **http://localhost:8080** im Browser.
+
+Öffne anschließend **http://localhost:8081** im Browser.
 
 ---
 

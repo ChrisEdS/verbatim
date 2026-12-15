@@ -1,27 +1,27 @@
 import React from 'react';
-import { MicIcon, FileTextIcon, CheckSquareIcon, SettingsIcon, PlusIcon, SunIcon, MoonIcon } from './Icons';
+import { MicIcon, FileTextIcon, CheckSquareIcon, SettingsIcon, PlusIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
 
 interface NavbarProps {
   currentView: 'dashboard' | 'todos' | 'settings';
   setCurrentView: (view: 'dashboard' | 'todos' | 'settings') => void;
   openNewCallModal: () => void;
-  theme: 'dark' | 'light';
-  toggleTheme: () => void;
   openTodosCount: number;
   uiLanguage: UiLanguage;
   setUiLanguage: (lang: UiLanguage) => void;
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentView,
   setCurrentView,
   openNewCallModal,
-  theme,
-  toggleTheme,
   openTodosCount,
   uiLanguage,
-  setUiLanguage
+  setUiLanguage,
+  theme,
+  toggleTheme
 }) => {
   const t = translations[uiLanguage].navbar;
 
@@ -34,19 +34,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <span className="brand-title">CallSummarizer</span>
-            <span style={{
-              fontSize: '0.65rem',
-              fontWeight: 700,
-              letterSpacing: '0.05em',
-              textTransform: 'uppercase',
-              backgroundColor: 'var(--success-light)',
-              color: 'var(--success)',
-              border: '1px solid var(--success)',
-              padding: '0.15rem 0.5rem',
-              borderRadius: '12px'
-            }}>
-              {t.brandSubtitle}
-            </span>
+            <span className="badge badge-green" style={{ fontSize: '0.65rem', padding: '0.1rem 0.4rem', border: '1px solid var(--success)', backgroundColor: 'transparent' }}>DESKTOP PRO</span>
           </div>
         </div>
 
@@ -78,32 +66,32 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         <div className="nav-actions">
-          {/* English / German Toggle */}
-          <div className="lang-toggle" title={t.toggleLangTitle}>
-            <button
-              type="button"
+          <div className="lang-toggle">
+            <button 
               className={`lang-toggle-btn ${uiLanguage === 'de' ? 'active' : ''}`}
               onClick={() => setUiLanguage('de')}
-              title="Deutsch"
             >
               DE
             </button>
-            <button
-              type="button"
+            <button 
               className={`lang-toggle-btn ${uiLanguage === 'en' ? 'active' : ''}`}
               onClick={() => setUiLanguage('en')}
-              title="English"
             >
               EN
             </button>
           </div>
-
+          
           <button
-            className="btn-icon"
-            onClick={toggleTheme}
-            title={theme === 'dark' ? t.toggleThemeLight : t.toggleThemeDark}
+            className="btn-secondary"
+            style={{ fontSize: '0.75rem', padding: '0.4rem 0.75rem' }}
+            onClick={() => setCurrentView('settings')}
+            title="Gemini CLI Status"
           >
-            {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+            Gemini CLI
+          </button>
+
+          <button className="btn-icon" onClick={toggleTheme} title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}>
+            {theme === 'dark' ? '☀️' : '🌙'}
           </button>
 
           <button className="btn-primary" onClick={openNewCallModal}>

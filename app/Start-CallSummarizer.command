@@ -8,10 +8,10 @@ echo " Starte CallSummarizer..."
 echo " Ordner: $(pwd)"
 echo "---------------------------------------------------"
 
-PORT=8080
+PORT=8081
 DIST_DIR="$(pwd)/dist"
 
-# Prüfe, ob Server bereits auf Port 8080 antwortet
+# Prüfe, ob Server bereits auf Port 8081 antwortet
 if lsof -Pi :$PORT -sTCP:LISTEN -t >/dev/null 2>&1 ; then
     echo "Server läuft bereits auf Port $PORT."
     URL="http://localhost:$PORT"

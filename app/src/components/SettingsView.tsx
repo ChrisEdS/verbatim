@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppSettings } from '../types';
-import { SettingsIcon, SparklesIcon, CheckCircleIcon, MonitorIcon, CopyIcon } from './Icons';
+import { SettingsIcon, SparklesIcon, CheckCircleIcon, MonitorIcon, CopyIcon, SunIcon, MoonIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
+import { GeminiCliStatus, getGeminiCliStatus } from '../services/gemini';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -9,6 +10,8 @@ interface SettingsViewProps {
   onResetData: () => void;
   uiLanguage?: UiLanguage;
   onLanguageChange?: (lang: UiLanguage) => void;
+  theme?: 'dark' | 'light';
+  toggleTheme?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -16,11 +19,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSaveSettings,
   onResetData,
   uiLanguage = 'de',
-  onLanguageChange
+  onLanguageChange,
+  theme = 'dark',
+  toggleTheme
 }) => {
   const t = translations[uiLanguage].settings;
   const [formData, setFormData] = useState<AppSettings>(settings);
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const [cliStatus, setCliStatus] = useState<GeminiCliStatus | null>(null);
+
+  useEffect(() => {
+    void getGeminiCliStatus().then(setCliStatus);
+  }, []);
+
+  const cliReady = Boolean(cliStatus?.authenticated);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,150 +43,163 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div style={{ maxWidth: 760 }}>
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '0.5rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h1 style={{ fontSize: '1.4rem', fontWeight: 700, marginBottom: '0.25rem' }}>
           {t.title}
         </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: 0 }}>
           {t.subtitle}
         </p>
       </div>
 
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         {/* Production Status Card */}
-        <div className="section-card" style={{ borderLeft: '4px solid var(--success)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-            <h3 className="section-title" style={{ marginBottom: 0 }}>
-              <CheckCircleIcon size={18} style={{ color: 'var(--success)' }} />
-              System- & Produktionsstatus
+        <div className="section-card" style={{ borderLeft: '4px solid var(--success)', padding: '0.75rem 1rem', marginBottom: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+            <h3 className="section-title" style={{ marginBottom: 0, fontSize: '0.95rem' }}>
+              <CheckCircleIcon size={16} style={{ color: cliReady || formData.geminiApiKey?.trim() ? 'var(--success)' : 'var(--text-muted)' }} />
+              Gemini-Verbindung
             </h3>
             <span style={{
-              fontSize: '0.75rem',
+              fontSize: '0.7rem',
               fontWeight: 700,
-              backgroundColor: 'var(--success-light)',
-              color: 'var(--success)',
-              border: '1px solid var(--success)',
-              padding: '0.2rem 0.6rem',
+              backgroundColor: cliReady ? 'var(--success-light)' : 'var(--bg-tertiary)',
+              color: cliReady ? 'var(--success)' : 'var(--text-secondary)',
+              border: cliReady ? '1px solid var(--success)' : '1px solid var(--border-color)',
+              padding: '0.15rem 0.4rem',
               borderRadius: '12px'
             }}>
-              PRODUKTIONS-BETRIEB
+              {cliReady
+                ? `Gemini CLI · ${cliStatus?.email}`
+                : (formData.geminiApiKey?.trim() ? 'API-Schlüssel gespeichert' : 'CLI nicht verbunden')}
             </span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
-            <div style={{ padding: '0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
-              <strong style={{ color: 'var(--text-primary)', display: 'block', marginBottom: '0.2rem' }}>Mikrofon & Audio</strong>
-              <span>Echte Audioaufnahme via MediaRecorder & Web Audio Stream aktiv.</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
+              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Mikrofon & Audio</strong>
+              <span>Aufnahme im Browser. Dateien gehen an die lokale Gemini CLI.</span>
             </div>
-            <div style={{ padding: '0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
-              <strong style={{ color: 'var(--text-primary)', display: 'block', marginBottom: '0.2rem' }}>Spracherkennung</strong>
-              <span>Live Web Speech API (DE/EN) & Transkript-Parser aktiv.</span>
+            <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
+              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Transkription</strong>
+              <span>Nutzt deine Gemini-CLI-Anmeldung. Kein API-Schlüssel nötig.</span>
             </div>
-            <div style={{ padding: '0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
-              <strong style={{ color: 'var(--text-primary)', display: 'block', marginBottom: '0.2rem' }}>Datenschutz</strong>
-              <span>Aufnahmen & Schlüssel verbleiben sicher in deiner Browser-Session.</span>
+            <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
+              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Datenschutz</strong>
+              <span>Calls bleiben in localStorage. Audio wird über die Gemini CLI verarbeitet.</span>
             </div>
           </div>
         </div>
 
         {/* API Keys */}
-        <div className="section-card">
-          <h3 className="section-title">
-            <SparklesIcon size={18} style={{ color: 'var(--accent)' }} />
+        <div className="section-card" style={{ padding: '0.75rem 1rem', marginBottom: 0 }}>
+          <h3 className="section-title" style={{ fontSize: '0.95rem', marginBottom: '0.75rem' }}>
+            <SparklesIcon size={16} style={{ color: 'var(--accent)' }} />
             KI & Transkriptions-Provider
           </h3>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' }}>
-                Bevorzugter KI-Provider
-              </label>
-              <select
-                style={{ width: '100%', marginBottom: '0.5rem' }}
-                value={formData.aiProvider || 'gemini-cli'}
-                onChange={e => setFormData({ ...formData, aiProvider: e.target.value as any })}
-              >
-                <option value="gemini-cli">Gemini CLI (Google Gemini 1.5 Pro / Flash) – Empfohlen</option>
-                <option value="openai">OpenAI (Whisper Audio-Transkription & GPT-4o)</option>
-                <option value="anthropic">Anthropic (Claude 3.5 Sonnet)</option>
-              </select>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
+              <div style={{ flex: 1 }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                  Bevorzugter KI-Provider
+                </label>
+                <select
+                  style={{ width: '100%', padding: '0.3rem', fontSize: '0.8rem' }}
+                  value={formData.aiProvider || 'gemini-cli'}
+                  onChange={e => setFormData({ ...formData, aiProvider: e.target.value as any })}
+                >
+                  <option value="gemini-cli">Google Gemini CLI – Empfohlen</option>
+                  <option value="openai">OpenAI (Whisper Audio-Transkription & GPT-4o)</option>
+                  <option value="anthropic">Anthropic (Claude 3.5 Sonnet)</option>
+                </select>
+              </div>
               <div style={{
+                marginTop: '1.2rem',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.4rem',
-                padding: '0.35rem 0.65rem',
+                padding: '0.25rem 0.5rem',
                 borderRadius: '6px',
                 background: formData.aiProvider === 'gemini-cli' ? 'var(--accent-light)' : 'rgba(255,255,255,0.05)',
                 color: formData.aiProvider === 'gemini-cli' ? 'var(--accent)' : 'var(--text-secondary)',
-                fontSize: '0.8rem',
-                fontWeight: 600
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                whiteSpace: 'nowrap'
               }}>
-                {formData.aiProvider === 'gemini-cli' ? '✓ Gemini CLI ist als primärer KI-Provider aktiv' : `Ausgewählt: ${formData.aiProvider.toUpperCase()}`}
+                {formData.aiProvider === 'gemini-cli'
+                  ? (cliReady ? '✓ Gemini CLI aktiv' : 'CLI nicht erreichbar')
+                  : `Ausgewählt: ${formData.aiProvider.toUpperCase()}`}
               </div>
             </div>
 
-            <div style={{
-              padding: '0.9rem',
-              borderRadius: '8px',
-              border: formData.aiProvider === 'gemini-cli' ? '1px solid var(--accent)' : '1px solid var(--border-color)',
-              background: formData.aiProvider === 'gemini-cli' ? 'rgba(99, 102, 241, 0.06)' : 'transparent'
-            }}>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' }}>
-                Gemini CLI / Google Gemini API Key (Optional bei CLI-Auth)
-              </label>
-              <input
-                type="password"
-                placeholder="AIzaSy... (oder lokaler Gemini CLI Login aktiv)"
-                style={{ width: '100%', fontFamily: 'var(--font-mono)' }}
-                value={formData.geminiApiKey || ''}
-                onChange={e => setFormData({ ...formData, geminiApiKey: e.target.value })}
-              />
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginTop: '0.3rem' }}>
-                Nutzt Gemini CLI für Audio-Verarbeitung, Diarization und präzise strukturierte Zusammenfassungen.
-              </span>
-            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{
+                padding: '0.5rem',
+                borderRadius: '6px',
+                border: formData.aiProvider === 'gemini-cli' ? '1px solid var(--accent)' : '1px solid var(--border-color)',
+                background: formData.aiProvider === 'gemini-cli' ? 'rgba(99, 102, 241, 0.06)' : 'transparent'
+              }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                  Optional: Gemini API Key (nur falls CLI nicht reicht)
+                </label>
+                <input
+                  type="password"
+                  placeholder="AIzaSy... (optional)"
+                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                  value={formData.geminiApiKey || ''}
+                  onChange={e => setFormData({ ...formData, geminiApiKey: e.target.value })}
+                />
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, margin: '0.5rem 0 0.2rem' }}>
+                  Gemini-Modell
+                </label>
+                <input
+                  type="text"
+                  placeholder="gemini-3.1-flash-lite"
+                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                  value={formData.geminiModel || ''}
+                  onChange={e => setFormData({ ...formData, geminiModel: e.target.value })}
+                />
+              </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' }}>
-                OpenAI API Key (für Whisper Audio-Transkription & GPT-4o)
-              </label>
-              <input
-                type="password"
-                placeholder="sk-proj-..."
-                style={{ width: '100%', fontFamily: 'var(--font-mono)' }}
-                value={formData.openaiApiKey}
-                onChange={e => setFormData({ ...formData, openaiApiKey: e.target.value })}
-              />
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Verwendet für Whisper Large-v3 Speech-to-Text und automatische Zusammenfassung.
-              </span>
-            </div>
+              <div style={{ padding: '0.5rem' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                  OpenAI API Key
+                </label>
+                <input
+                  type="password"
+                  placeholder="sk-proj-..."
+                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                  value={formData.openaiApiKey}
+                  onChange={e => setFormData({ ...formData, openaiApiKey: e.target.value })}
+                />
+              </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' }}>
-                Anthropic API Key (Claude 3.5 Sonnet Alternative)
-              </label>
-              <input
-                type="password"
-                placeholder="sk-ant-..."
-                style={{ width: '100%', fontFamily: 'var(--font-mono)' }}
-                value={formData.anthropicApiKey}
-                onChange={e => setFormData({ ...formData, anthropicApiKey: e.target.value })}
-              />
+              <div style={{ padding: '0.5rem', gridColumn: '1 / -1' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                  Anthropic API Key
+                </label>
+                <input
+                  type="password"
+                  placeholder="sk-ant-..."
+                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                  value={formData.anthropicApiKey}
+                  onChange={e => setFormData({ ...formData, anthropicApiKey: e.target.value })}
+                />
+              </div>
             </div>
           </div>
         </div>
 
         {/* Defaults */}
-        <div className="section-card">
-          <h3 className="section-title">{t.preferences}</h3>
+        <div className="section-card" style={{ padding: '0.75rem 1rem', marginBottom: 0 }}>
+          <h3 className="section-title" style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>{t.preferences}</h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' }}>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
                 {t.preferredLanguage}
               </label>
               <select
-                style={{ width: '100%' }}
+                style={{ width: '100%', padding: '0.3rem', fontSize: '0.8rem' }}
                 value={formData.defaultLanguage}
                 onChange={e => {
                   const newLang = e.target.value as any;
@@ -188,11 +213,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' }}>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
                 {t.defaultExport}
               </label>
               <select
-                style={{ width: '100%' }}
+                style={{ width: '100%', padding: '0.3rem', fontSize: '0.8rem' }}
                 value={formData.defaultExportFormat}
                 onChange={e => setFormData({ ...formData, defaultExportFormat: e.target.value as any })}
               >
@@ -201,77 +226,74 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <option value="pdf">{t.formatPdf}</option>
               </select>
             </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                Theme
+              </label>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={toggleTheme}
+                style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.4rem', padding: '0.3rem', fontSize: '0.8rem' }}
+              >
+                {theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+                <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Local Storage & GitHub Sync Card */}
-        <div className="section-card" style={{ borderLeft: '4px solid var(--accent)' }}>
-          <h3 className="section-title">
-            <MonitorIcon size={18} style={{ color: 'var(--accent)' }} />
-            Speicherort, Desktop-Installation & GitHub
+        <div className="section-card" style={{ borderLeft: '4px solid var(--accent)', padding: '0.75rem 1rem', marginBottom: 0 }}>
+          <h3 className="section-title" style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>
+            <MonitorIcon size={16} style={{ color: 'var(--accent)' }} />
+            Speicherort & Hilfe
           </h3>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '0.85rem' }}>
-            <div style={{ padding: '0.85rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
-                <strong style={{ color: 'var(--text-primary)' }}>📁 Lokaler Speicherort auf deinem Mac:</strong>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ padding: '0.2rem 0.6rem', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-                  onClick={() => {
-                    navigator.clipboard?.writeText('/Users/cscherm/Documents/Github/call-recorder');
-                    alert('Pfad in die Zwischenablage kopiert!');
-                  }}
-                >
-                  <CopyIcon size={12} />
-                  <span>Pfad kopieren</span>
-                </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.8rem' }}>
+            <div style={{ padding: '0.5rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <strong style={{ color: 'var(--text-primary)', marginRight: '0.5rem' }}>📁 Lokaler Pfad:</strong>
+                <code style={{ fontSize: '0.75rem', color: 'var(--accent)' }}>/Users/cscherm/Documents/Github/call-recorder</code>
               </div>
-              <code style={{ display: 'block', fontSize: '0.8rem', color: 'var(--accent)', wordBreak: 'break-all' }}>
-                /Users/cscherm/Documents/Github/call-recorder
-              </code>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem', marginBottom: 0 }}>
-                In diesem Ordner liegt dein kompletter Code, die Web-App und der produktive Build.
-              </p>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ padding: '0.15rem 0.4rem', fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
+                onClick={() => {
+                  navigator.clipboard?.writeText('/Users/cscherm/Documents/Github/call-recorder');
+                  alert('Pfad kopiert!');
+                }}
+              >
+                <CopyIcon size={10} /> Kopieren
+              </button>
             </div>
 
-            <div>
-              <strong style={{ display: 'block', color: 'var(--text-primary)', marginBottom: '0.3rem' }}>
-                💻 Wie wird die App nativ gestartet?
-              </strong>
-              <ul style={{ margin: '0 0 0 1.2rem', padding: 0, color: 'var(--text-secondary)', fontSize: '0.825rem', lineHeight: 1.6 }}>
-                <li><strong>macOS Schnellstarter:</strong> Öffne den Ordner <code>app/</code> und doppelklicke auf <code>Start-CallSummarizer.command</code>. <em>(Hinweis: Falls Apple die Datei blockiert: In den Mac-Systemeinstellungen unter „Datenschutz &amp; Sicherheit“ auf „Dennoch öffnen“ klicken oder Rechtsklick &rarr; Öffnen).</em></li>
-                <li><strong>1-Klick Browser-App (PWA):</strong> Klicke in Chrome/Edge oben rechts auf das Installations-Symbol („App installieren“) oder in Safari auf „Ablage &gt; Zum Dock hinzufügen“.</li>
-                <li><strong>Electron Desktop-App:</strong> Führe im Terminal <code>npx electron .</code> im Ordner <code>app</code> aus für das native Electron-Fenster.</li>
+            <details style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
+              <summary style={{ fontWeight: 600, color: 'var(--text-primary)', outline: 'none' }}>💻 Wie wird die App nativ gestartet?</summary>
+              <ul style={{ margin: '0.3rem 0 0 1.2rem', padding: 0, fontSize: '0.75rem', lineHeight: 1.4 }}>
+                <li><strong>macOS:</strong> <code>app/Start-CallSummarizer.command</code> ausführen.</li>
+                <li><strong>PWA:</strong> Im Browser auf „App installieren“ klicken.</li>
+                <li><strong>Electron:</strong> <code>npx electron .</code> im Ordner <code>app</code> ausführen.</li>
               </ul>
-            </div>
+            </details>
 
-            <div>
-              <strong style={{ display: 'block', color: 'var(--text-primary)', marginBottom: '0.3rem' }}>
-                🐙 Kann das Projekt auf deinen GitHub Account geschoben werden?
-              </strong>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.825rem', margin: '0 0 0.5rem 0' }}>
-                Ja! Du kannst das Repository ganz einfach über GitHub Desktop oder das Terminal hochladen:
-              </p>
-              <div style={{ padding: '0.65rem 0.85rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                <div style={{ marginBottom: '0.3rem' }}>
-                  <strong style={{ color: 'var(--text-primary)' }}>1. GitHub Desktop (Ohne Terminal): </strong>
-                  Öffne GitHub Desktop &rarr; „File &gt; Add Local Repository“ &rarr; Ordner <code>call-recorder</code> auswählen &rarr; Auf den Link „create a repository“ klicken &rarr; „Create Repository“ &rarr; „Publish repository“ klicken.
-                </div>
-                <div>
-                  <strong style={{ color: 'var(--text-primary)' }}>2. Terminal: </strong>
-                  <code>git add . && git commit -m "Initial commit" && git push origin main</code>
-                </div>
+            <details style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
+              <summary style={{ fontWeight: 600, color: 'var(--text-primary)', outline: 'none' }}>🐙 GitHub Upload Anleitung</summary>
+              <div style={{ padding: '0.4rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', marginTop: '0.3rem' }}>
+                <strong>1. GitHub Desktop:</strong> Add Local Repository &rarr; <code>call-recorder</code> &rarr; Publish.<br/>
+                <strong>2. Terminal:</strong> <code>git add . && git commit -m "Init" && git push origin main</code>
               </div>
-            </div>
+            </details>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.5rem' }}>
           <button
             type="button"
             className="btn-secondary"
+            style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
             onClick={() => {
               if (confirm(t.resetConfirm)) {
                 onResetData();
@@ -283,12 +305,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             {savedFeedback && (
-              <span style={{ color: 'var(--success)', fontSize: '0.875rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                <CheckCircleIcon size={16} />
+              <span style={{ color: 'var(--success)', fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                <CheckCircleIcon size={14} />
                 {t.savedSuccess}
               </span>
             )}
-            <button type="submit" className="btn-primary">
+            <button type="submit" className="btn-primary" style={{ padding: '0.4rem 1rem', fontSize: '0.85rem' }}>
               {t.saveSettings}
             </button>
           </div>
@@ -297,3 +319,4 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </div>
   );
 };
+

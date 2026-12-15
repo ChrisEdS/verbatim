@@ -1,0 +1,355 @@
+import { ActionItem, Priority, SummaryData, TranscriptSegment } from '../types';
+
+const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
+const MAX_INLINE_BYTES = 15 * 1024 * 1024;
+
+export interface GeminiCliStatus {
+  available: boolean;
+  authenticated: boolean;
+  email: string;
+  defaultModel: string;
+  bin: string | null;
+}
+
+export class GeminiError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GeminiError';
+  }
+}
+
+export interface GeminiCallResult {
+  transcript: TranscriptSegment[];
+  summary: SummaryData;
+  actionItems: ActionItem[];
+}
+
+interface GeminiStructuredOutput {
+  speakers?: string[];
+  transcript?: Array<{
+    speaker?: string;
+    startTime?: number;
+    endTime?: number;
+    text?: string;
+  }>;
+  executiveSummary?: string;
+  technicalSummary?: string;
+  keyTopics?: string[];
+  decisions?: string[];
+  openQuestions?: string[];
+  nextSteps?: string[];
+  actionItems?: Array<{
+    task?: string;
+    assignee?: string;
+    dueDate?: string;
+    priority?: string;
+  }>;
+}
+
+export async function getGeminiCliStatus(): Promise<GeminiCliStatus> {
+  try {
+    const response = await fetch('/api/gemini/status');
+    if (!response.ok) {
+      return { available: false, authenticated: false, email: '', defaultModel: DEFAULT_MODEL, bin: null };
+    }
+    return await response.json();
+  } catch {
+    return { available: false, authenticated: false, email: '', defaultModel: DEFAULT_MODEL, bin: null };
+  }
+}
+
+export async function fileToInlinePart(file: Blob, mimeHint?: string): Promise<{ mimeType: string; base64: string }> {
+  if (file.size > MAX_INLINE_BYTES) {
+    throw new GeminiError(
+      `Die Datei ist zu groß (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum für den Browser-Upload: 15 MB.`
+    );
+  }
+
+  const mimeType = mimeHint || (file as File).type || 'application/octet-stream';
+  const base64 = await blobToBase64(file);
+  return { mimeType, base64 };
+}
+
+export async function analyzeCallWithGemini(opts: {
+  apiKey: string;
+  model?: string;
+  language: 'de' | 'en';
+  title: string;
+  participants: string[];
+  callDate: string;
+  audio?: { mimeType: string; base64: string };
+  transcriptText?: string;
+  skipTranscript?: boolean;
+}): Promise<GeminiCallResult> {
+  if (!opts.audio && !opts.transcriptText?.trim()) {
+    throw new GeminiError('Es fehlt Audio oder Transkript-Text für die Analyse.');
+  }
+
+  const unspecified = opts.language === 'de' ? 'Nicht festgelegt' : 'Not specified';
+  const outputLanguage = opts.language === 'de' ? 'German' : 'English';
+  const knownParticipants = opts.participants.length
+    ? opts.participants.join(', ')
+    : '(none provided — infer speaker labels from the recording if possible)';
+
+  const prompt = `You are analyzing a meeting for CallSummarizer.
+Return ONLY valid JSON matching this schema:
+{
+  "transcript": [{"speaker": "string", "startTime": 0, "endTime": 0, "text": "string"}],
+  "executiveSummary": "string (max 5 sentences)",
+  "technicalSummary": "string",
+  "keyTopics": ["string"],
+  "decisions": ["string"],
+  "openQuestions": ["string"],
+  "nextSteps": ["string"],
+  "actionItems": [{"task": "string", "assignee": "string", "dueDate": "string", "priority": "Hoch|Mittel|Niedrig"}]
+}
+
+Rules:
+- Use only content that was actually said. Do not invent facts, owners, dates, or decisions.
+- If an owner or due date is missing, set it to "${unspecified}".
+- Convert relative dates (e.g. "next Friday") to absolute dates using the call date: ${opts.callDate}.
+- Write all text fields in ${outputLanguage}.
+- Priority must be one of: Hoch, Mittel, Niedrig.
+- startTime and endTime are seconds from the start of the call (numbers).
+- Speaker names should match known participants when possible: ${knownParticipants}.
+- Meeting title: ${opts.title}
+${opts.skipTranscript ? '- Do NOT return a transcript array; return "transcript": [].' : ''}
+${opts.transcriptText?.trim() ? `\nExisting transcript / spoken text:\n${opts.transcriptText.trim()}` : ''}
+${opts.audio ? '\nThe attached media is the meeting recording. Transcribe it with speaker labels and timestamps, then summarize.' : ''}`;
+
+  const json = await generateStructuredJson(opts.apiKey, opts.model, prompt, opts.audio);
+  return mapStructuredOutput(json, unspecified);
+}
+
+export async function translateCallWithGemini(opts: {
+  apiKey: string;
+  model?: string;
+  targetLanguage: 'de' | 'en';
+  summary: SummaryData;
+  actionItems: ActionItem[];
+}): Promise<{ summary: SummaryData; actionItems: ActionItem[] }> {
+  const outputLanguage = opts.targetLanguage === 'de' ? 'German' : 'English';
+  const unspecified = opts.targetLanguage === 'de' ? 'Nicht festgelegt' : 'Not specified';
+
+  const prompt = `Translate the following meeting summary and action items into ${outputLanguage}.
+Keep meaning. Do not add new facts. If a due date or assignee is missing, use "${unspecified}".
+Priority stays one of: Hoch, Mittel, Niedrig.
+Return ONLY JSON:
+{
+  "executiveSummary": "string",
+  "technicalSummary": "string",
+  "keyTopics": ["string"],
+  "decisions": ["string"],
+  "openQuestions": ["string"],
+  "nextSteps": ["string"],
+  "actionItems": [{"task": "string", "assignee": "string", "dueDate": "string", "priority": "Hoch|Mittel|Niedrig"}]
+}
+
+Source JSON:
+${JSON.stringify({
+  executiveSummary: opts.summary.executiveSummary,
+  technicalSummary: opts.summary.technicalSummary || '',
+  keyTopics: opts.summary.keyTopics,
+  decisions: opts.summary.decisions,
+  openQuestions: opts.summary.openQuestions,
+  nextSteps: opts.summary.nextSteps,
+  actionItems: opts.actionItems.map(({ task, assignee, dueDate, priority }) => ({
+    task,
+    assignee,
+    dueDate,
+    priority
+  }))
+})}`;
+
+  const json = await generateStructuredJson(opts.apiKey, opts.model, prompt);
+  const mapped = mapStructuredOutput(json, unspecified);
+  const actionItems = mapped.actionItems.map((item, index) => ({
+    ...item,
+    id: opts.actionItems[index]?.id || item.id,
+    completed: opts.actionItems[index]?.completed ?? false
+  }));
+
+  return { summary: mapped.summary, actionItems };
+}
+
+async function generateStructuredJson(
+  apiKey: string | undefined,
+  model: string | undefined,
+  prompt: string,
+  audio?: { mimeType: string; base64: string }
+): Promise<GeminiStructuredOutput> {
+  const cliResult = await tryGenerateViaCli(model, prompt, audio);
+  if (cliResult.ok) {
+    return cliResult.json;
+  }
+
+  const cliMessage = 'message' in cliResult ? cliResult.message : '';
+  const key = (apiKey || '').trim();
+  if (!key) {
+    throw new GeminiError(
+      cliMessage ||
+        'Gemini CLI ist nicht erreichbar. Starte die App mit `npm run dev` im Ordner app/, nachdem `gemini` eingeloggt ist.'
+    );
+  }
+
+  const json = await generateJsonWithApiKey(key, model, prompt, audio);
+  return json;
+}
+
+async function tryGenerateViaCli(
+  model: string | undefined,
+  prompt: string,
+  audio?: { mimeType: string; base64: string }
+): Promise<{ ok: true; json: GeminiStructuredOutput } | { ok: false; message: string }> {
+  try {
+    const response = await fetch('/api/gemini/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt,
+        model: (model || DEFAULT_MODEL).trim() || DEFAULT_MODEL,
+        audioBase64: audio?.base64,
+        mimeType: audio?.mimeType
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return { ok: false, message: payload?.error || `Gemini CLI Fehler (${response.status}).` };
+    }
+    const json = (payload.json || parseJsonPayload<GeminiStructuredOutput>(payload.raw || '')) as GeminiStructuredOutput;
+    return { ok: true, json };
+  } catch {
+    return {
+      ok: false,
+      message: 'Lokale Gemini-CLI-Bridge nicht erreichbar. Bitte `npm run dev` im Ordner app/ verwenden.'
+    };
+  }
+}
+
+async function generateJsonWithApiKey(
+  apiKey: string,
+  model: string | undefined,
+  prompt: string,
+  audio?: { mimeType: string; base64: string }
+): Promise<GeminiStructuredOutput> {
+  const modelId = (model || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const parts: Array<Record<string, unknown>> = [];
+  if (audio) {
+    parts.push({
+      inline_data: {
+        mime_type: audio.mimeType,
+        data: audio.base64
+      }
+    });
+  }
+  parts.push({ text: prompt });
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.2
+      }
+    })
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message =
+      payload?.error?.message ||
+      `Gemini-Anfrage fehlgeschlagen (${response.status}).`;
+    throw new GeminiError(message);
+  }
+
+  const text: string =
+    payload?.candidates?.[0]?.content?.parts
+      ?.map((part: { text?: string }) => part.text || '')
+      .join('') || '';
+
+  if (!text.trim()) {
+    const block = payload?.promptFeedback?.blockReason;
+    throw new GeminiError(
+      block
+        ? `Gemini hat die Anfrage blockiert (${block}).`
+        : 'Gemini hat keine Antwort geliefert.'
+    );
+  }
+
+  return parseJsonPayload<GeminiStructuredOutput>(text);
+}
+
+function parseJsonPayload<T>(raw: string): T {
+  const trimmed = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(trimmed.slice(start, end + 1)) as T;
+    }
+    throw new GeminiError('Gemini hat kein gültiges JSON geliefert.');
+  }
+}
+
+function mapStructuredOutput(json: GeminiStructuredOutput, unspecified: string): GeminiCallResult {
+  const transcript: TranscriptSegment[] = (json.transcript || [])
+    .filter(seg => (seg.text || '').trim())
+    .map((seg, index) => ({
+      id: `t-${index + 1}`,
+      speaker: (seg.speaker || unspecified).trim(),
+      startTime: Number(seg.startTime) || 0,
+      endTime: Number(seg.endTime) || Number(seg.startTime) || 0,
+      text: (seg.text || '').trim()
+    }));
+
+  const summary: SummaryData = {
+    executiveSummary: (json.executiveSummary || '').trim(),
+    technicalSummary: (json.technicalSummary || '').trim() || undefined,
+    keyTopics: asStringList(json.keyTopics),
+    decisions: asStringList(json.decisions),
+    openQuestions: asStringList(json.openQuestions),
+    nextSteps: asStringList(json.nextSteps)
+  };
+
+  const actionItems: ActionItem[] = (json.actionItems || [])
+    .filter(item => (item.task || '').trim())
+    .map((item, index) => ({
+      id: `act-${index + 1}`,
+      task: (item.task || '').trim(),
+      assignee: (item.assignee || unspecified).trim() || unspecified,
+      dueDate: (item.dueDate || unspecified).trim() || unspecified,
+      priority: normalizePriority(item.priority),
+      completed: false
+    }));
+
+  return { transcript, summary, actionItems };
+}
+
+function asStringList(value: string[] | undefined): string[] {
+  return (value || []).map(v => String(v).trim()).filter(Boolean);
+}
+
+function normalizePriority(value: string | undefined): Priority {
+  const v = (value || '').toLowerCase();
+  if (v.includes('hoch') || v.includes('high')) return 'Hoch';
+  if (v.includes('niedrig') || v.includes('low')) return 'Niedrig';
+  return 'Mittel';
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new GeminiError('Die Datei konnte nicht gelesen werden.'));
+    reader.readAsDataURL(blob);
+  });
+}

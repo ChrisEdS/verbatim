@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { CallRecord, AppSettings, TranscriptSegment, SummaryData, ActionItem, Priority } from '../types';
-import { UploadIcon, MicIcon, FileTextIcon, SparklesIcon, CheckCircleIcon } from './Icons';
+import { CallRecord, AppSettings, TranscriptSegment } from '../types';
+import { UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
+import { analyzeCallWithGemini, fileToInlinePart, GeminiCliStatus, GeminiError, getGeminiCliStatus } from '../services/gemini';
 
 interface NewCallModalProps {
   isOpen: boolean;
@@ -21,8 +22,9 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const t = translations[uiLanguage || settings?.uiLanguage || settings?.defaultLanguage || 'de'].newCall;
   const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>('upload');
   const [title, setTitle] = useState('');
-  const [participants, setParticipants] = useState('Maximilian Koch, Sarah Lindner');
-  const [language, setLanguage] = useState<'de' | 'en'>('de');
+  const [participants, setParticipants] = useState('');
+  const [language, setLanguage] = useState<'de' | 'en'>(settings?.defaultLanguage || 'de');
+  const [consentChecked, setConsentChecked] = useState(false);
 
   // File upload state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -34,6 +36,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
+  const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null);
   const [liveTranscript, setLiveTranscript] = useState<string>('');
   const [recordedTranscriptInput, setRecordedTranscriptInput] = useState<string>('');
   const [micError, setMicError] = useState<string | null>(null);
@@ -51,6 +54,15 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   // Processing state
   const [isProcessing, setIsProcessing] = useState(false);
   const [progressStage, setProgressStage] = useState('');
+  const [processingError, setProcessingError] = useState<string | null>(null);
+  const [cliStatus, setCliStatus] = useState<GeminiCliStatus | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void getGeminiCliStatus().then(setCliStatus);
+  }, [isOpen]);
+
+  const cliReady = Boolean(cliStatus?.authenticated || settings?.geminiApiKey?.trim());
 
   // Live recording timer
   useEffect(() => {
@@ -119,6 +131,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     setMicError(null);
     audioChunksRef.current = [];
     setRecordedAudioUrl(null);
+    setRecordedAudioBlob(null);
     setLiveTranscript('');
     setRecordedTranscriptInput('');
     setRecordSeconds(0);
@@ -149,6 +162,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       recorder.onstop = () => {
         const blob = new Blob(audioChunksRef.current, { type: mimeType || 'audio/webm' });
         const url = URL.createObjectURL(blob);
+        setRecordedAudioBlob(blob);
         setRecordedAudioUrl(url);
       };
 
@@ -323,158 +337,18 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     return { segments, fullText };
   };
 
-  // NLP Extractor adhering strictly to: "Nur Inhalte verwenden, die im Call gesagt wurden. Nichts erfinden."
-  const extractSummaryAndActionItems = (
-    rawText: string,
-    callTitle: string,
-    participantsList: string[],
-    lang: 'de' | 'en'
-  ): { summary: SummaryData; actionItems: ActionItem[] } => {
-    const trimmed = rawText.trim();
-    const lower = trimmed.toLowerCase();
-
-    // Check if this is a test call (e.g. "Test Test Test", "Mikrofontest", "Soundcheck", "1 2 3 Test", or title is "Test")
-    const isTestCall =
-      lower.includes('test test test') ||
-      /^(\s*test\s*)+$/i.test(trimmed) ||
-      lower === 'test' ||
-      lower === 'audio test' ||
-      lower === 'audiotest' ||
-      lower === 'mikrofontest' ||
-      lower === 'soundcheck' ||
-      lower === '1 2 3 test' ||
-      lower === 'eins zwei drei test' ||
-      (callTitle.toLowerCase().trim() === 'test' && trimmed.length < 80);
-
-    if (isTestCall) {
-      const executiveSummary = lang === 'de'
-        ? `In diesem Call wurde lediglich ein kurzer Audio- und Verbindungstest („${trimmed || 'Test Test Test'}“) durchgeführt. Es wurden keine weiteren Themen, Beschlüsse oder Aufgaben besprochen.`
-        : `Only a brief audio/connection test ("${trimmed || 'Test Test Test'}") was conducted during this call. No further topics, decisions, or action items were discussed.`;
-
-      const technicalSummary = `[SALESFORCE TECH SUMMARY]\n📌 Call: ${callTitle} | ${new Date().toLocaleDateString(lang === 'de' ? 'de-DE' : 'en-US', { day: '2-digit', month: 'long', year: 'numeric' })}\n👥 Teilnehmer: ${participantsList.join(', ')}\n\n⚙️ KERNAUSSAGEN:\n• ${executiveSummary}\n\n🎯 BESCHLÜSSE:\n• Keine Beschlüsse im Call gefasst.\n\n⚠️ OFFENE PUNKTE:\n• Keine Blocker oder offenen Punkte.\n\n✅ NÄCHSTE SCHRITTE / ACTION ITEMS:\n• Keine Aufgaben oder nächsten Schritte definiert.`;
-
-      return {
-        summary: {
-          executiveSummary,
-          technicalSummary,
-          keyTopics: [lang === 'de' ? 'Audiotest / Verbindungstest' : 'Audio / Connection Test'],
-          decisions: [lang === 'de' ? 'Keine Beschlüsse im Call gefasst.' : 'No decisions made during the call.'],
-          openQuestions: [lang === 'de' ? 'Keine offenen Fragen besprochen.' : 'No open questions discussed.'],
-          nextSteps: [lang === 'de' ? 'Keine weiteren Schritte vereinbart.' : 'No next steps agreed upon.']
-        },
-        actionItems: []
-      };
-    }
-
-    const sentences = trimmed
-      .split(/(?<=[.?!])\s+|\n+/)
-      .map(s => s.trim().replace(/^[a-zA-ZäöüÄÖÜß\s]+:\s*/, ''))
-      .filter(s => s.length > 3);
-
-    let executiveSummary = '';
-    if (sentences.length >= 2) {
-      executiveSummary = sentences.slice(0, Math.min(4, sentences.length)).join(' ');
-    } else if (sentences.length === 1) {
-      executiveSummary = sentences[0];
-    } else {
-      executiveSummary = lang === 'de'
-        ? `Aufnahme zu "${callTitle}" erfasst. Keine spezifischen Gesprächsinhalte transkribiert.`
-        : `Recording for "${callTitle}" captured. No specific conversation contents transcribed.`;
-    }
-
-    // Decisions - only if explicitly mentioned
-    const decisionTriggers = lang === 'de'
-      ? ['beschlossen', 'entschieden', 'vereinbart', 'festgelegt', 'einigen', 'wird gemacht', 'freigegeben', 'abgestimmt']
-      : ['decided', 'agreed', 'approved', 'resolved', 'confirmed', 'locked in'];
-    const decisions = sentences.filter(s => decisionTriggers.some(t => s.toLowerCase().includes(t)));
-    if (decisions.length === 0) {
-      decisions.push(lang === 'de'
-        ? 'Keine Beschlüsse im Call gefasst.'
-        : 'No formal decisions were made during the call.');
-    }
-
-    // Key Topics - extracted from actual sentences
-    const keyTopics: string[] = [];
-    for (const s of sentences) {
-      if (keyTopics.length < 4 && s.length > 10 && s.length < 100) {
-        keyTopics.push(s);
-      }
-    }
-    if (keyTopics.length === 0) {
-      keyTopics.push(callTitle);
-    }
-
-    // Open Questions
-    const openQuestions = sentences.filter(s => s.includes('?') || s.toLowerCase().includes('offen') || s.toLowerCase().includes('unklar') || s.toLowerCase().includes('prüfen'));
-    if (openQuestions.length === 0) {
-      openQuestions.push(lang === 'de' ? 'Keine offenen Fragen oder Blocker besprochen.' : 'No open questions or blockers discussed.');
-    }
-
-    // Next Steps - only if mentioned
-    const nextStepTriggers = lang === 'de'
-      ? ['nächste', 'schritt', 'termin', 'sync', 'follow-up', 'senden', 'treffen', 'vorbereiten', 'review']
-      : ['next step', 'follow-up', 'meeting', 'sync', 'prepare', 'send', 'schedule', 'review'];
-    const nextSteps = sentences.filter(s => nextStepTriggers.some(t => s.toLowerCase().includes(t)));
-    if (nextSteps.length === 0) {
-      nextSteps.push(lang === 'de'
-        ? 'Keine weiteren Schritte vereinbart.'
-        : 'No next steps agreed upon.');
-    }
-
-    // Action Items - only if tasks are actually mentioned (Rule 4: "Nichts erfinden")
-    const actionTriggers = lang === 'de'
-      ? ['muss', 'soll', 'übernimmt', 'macht', 'erledigt', 'erstellen', 'fertigstellen', 'schicken', 'senden', 'organisieren', 'prüfen', 'vorbereiten', 'aktualisieren', 'todo', 'aufgabe']
-      : ['will', 'must', 'should', 'action', 'todo', 'task', 'prepare', 'send', 'update', 'complete', 'review', 'schedule'];
-
-    const candidateSentences = sentences.filter(s => actionTriggers.some(t => s.toLowerCase().includes(t)));
-    const actionItems: ActionItem[] = [];
-
-    for (let i = 0; i < Math.min(candidateSentences.length, 5); i++) {
-      const sent = candidateSentences[i];
-      let assignee = 'Nicht festgelegt';
-      for (const p of participantsList) {
-        if (sent.toLowerCase().includes(p.toLowerCase().split(' ')[0])) {
-          assignee = p;
-          break;
-        }
-      }
-
-      const priority: Priority = sent.toLowerCase().includes('dringend') || sent.toLowerCase().includes('wichtig') || sent.toLowerCase().includes('urgent')
-        ? 'Hoch'
-        : sent.toLowerCase().includes('optional') || sent.toLowerCase().includes('low')
-        ? 'Niedrig'
-        : 'Mittel';
-
-      actionItems.push({
-        id: 'act-' + (i + 1),
-        task: sent.substring(0, 110),
-        assignee,
-        dueDate: lang === 'de' ? 'Nicht festgelegt' : 'Not specified',
-        priority,
-        completed: false
-      });
-    }
-
-    // Technical Summary for Salesforce
-    const technicalSummary = `[SALESFORCE TECH SUMMARY]\n📌 Call: ${callTitle} | ${new Date().toLocaleDateString(lang === 'de' ? 'de-DE' : 'en-US', { day: '2-digit', month: 'long', year: 'numeric' })}\n👥 Teilnehmer: ${participantsList.join(', ')}\n\n⚙️ KERNAUSSAGEN:\n• ${executiveSummary}\n\n🎯 BESCHLÜSSE:\n${decisions.map(d => `• ${d}`).join('\n')}\n\n✅ NÄCHSTE SCHRITTE:\n${nextSteps.map(s => `• ${s}`).join('\n')}\n\n⚠️ OFFENE PUNKTE:\n${openQuestions.map(q => `• ${q}`).join('\n')}${actionItems.length > 0 ? `\n\n📋 ACTION ITEMS:\n${actionItems.map(a => `• [${a.priority}] ${a.task} (${a.assignee})`).join('\n')}` : '\n\n📋 ACTION ITEMS:\n• Keine Aufgaben definiert.'}`;
-
-    return {
-      summary: {
-        executiveSummary,
-        technicalSummary,
-        keyTopics: keyTopics.slice(0, 5),
-        decisions: decisions.slice(0, 4),
-        openQuestions: openQuestions.slice(0, 4),
-        nextSteps: nextSteps.slice(0, 4)
-      },
-      actionItems
-    };
-  };
-
-  // Main processing trigger
-  const handleStartProcessing = () => {
+  const handleStartProcessing = async () => {
     if (!title.trim()) {
-      alert('Bitte gib einen Titel für den Call ein.');
+      setProcessingError(uiLanguage === 'en' ? 'Please enter a title for the call.' : 'Bitte gib einen Titel für den Call ein.');
+      return;
+    }
+
+    if (!consentChecked) {
+      setProcessingError(
+        uiLanguage === 'en'
+          ? 'Confirm that all participants were informed before starting.'
+          : 'Bitte bestätige die Einwilligung aller Teilnehmer, bevor du startest.'
+      );
       return;
     }
 
@@ -482,97 +356,135 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       stopLiveRecording();
     }
 
-    const activeProvider = settings?.aiProvider || 'gemini-cli';
-    const providerLabel = activeProvider === 'gemini-cli'
-      ? 'Gemini CLI (1.5 Pro)'
-      : activeProvider === 'anthropic'
-      ? 'Claude 3.5 Sonnet'
-      : 'GPT-4o';
+    const participantsList = participants.split(',').map(p => p.trim()).filter(Boolean);
+    const callDate = new Date().toLocaleDateString(language === 'de' ? 'de-DE' : 'en-US', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric'
+    });
 
+    let audioSource: Blob | File | null = null;
+    let audioMime = '';
+    let realAudioUrl: string | undefined;
+    let realDuration = 0;
+    let parsedTranscript: TranscriptSegment[] | undefined;
+    let transcriptText: string | undefined;
+
+    if (activeTab === 'upload') {
+      if (!uploadedFile) {
+        setProcessingError(
+          uiLanguage === 'en' ? 'Select an audio or video file first.' : 'Bitte wähle zuerst eine Audio- oder Videodatei aus.'
+        );
+        return;
+      }
+      audioSource = uploadedFile;
+      audioMime = uploadedFile.type || 'audio/mpeg';
+      realAudioUrl = fileAudioUrl || undefined;
+      realDuration = fileDurationSec > 0 ? fileDurationSec : 0;
+    } else if (activeTab === 'record') {
+      if (!recordedAudioBlob && !recordedTranscriptInput.trim() && !liveTranscript.trim()) {
+        setProcessingError(
+          uiLanguage === 'en'
+            ? 'Record audio or capture live speech before analyzing.'
+            : 'Nimm zuerst Audio auf oder erfasse die Live-Mitschrift.'
+        );
+        return;
+      }
+      audioSource = recordedAudioBlob;
+      audioMime = recordedAudioBlob?.type || 'audio/webm';
+      realAudioUrl = recordedAudioUrl || undefined;
+      realDuration = Math.max(recordSeconds, 1);
+      transcriptText = recordedTranscriptInput.trim() || liveTranscript.trim() || undefined;
+    } else {
+      if (!pastedTranscript.trim()) {
+        setProcessingError(
+          uiLanguage === 'en' ? 'Paste or upload a transcript first.' : 'Bitte füge zuerst ein Transkript ein.'
+        );
+        return;
+      }
+      const parsed = parseTranscriptContent(
+        pastedTranscript.trim(),
+        participantsList[0] || (language === 'de' ? 'Sprecher 1' : 'Speaker 1')
+      );
+      parsedTranscript = parsed.segments;
+      transcriptText = parsed.fullText;
+    }
+
+    setProcessingError(null);
     setIsProcessing(true);
-    setProgressStage('1/3: Echte Audiospur & Mitschrift werden analysiert...');
+    setProgressStage(
+      audioSource
+        ? (uiLanguage === 'en' ? 'Sending audio to Gemini…' : 'Audio wird an Gemini gesendet…')
+        : (uiLanguage === 'en' ? 'Sending transcript to Gemini…' : 'Transkript wird an Gemini gesendet…')
+    );
 
-    setTimeout(() => {
-      setProgressStage(`2/3: Speech-to-Text & Sprecher-Diarization (${language.toUpperCase()})...`);
+    try {
+      const audioPart = audioSource
+        ? await fileToInlinePart(audioSource, audioMime)
+        : undefined;
 
-      setTimeout(() => {
-        setProgressStage(`3/3: ${providerLabel} extrahiert Strukturierte Zusammenfassung & Action Items...`);
+      setProgressStage(
+        uiLanguage === 'en'
+          ? 'Gemini is transcribing and summarizing…'
+          : 'Gemini transkribiert und fasst zusammen…'
+      );
 
-        setTimeout(() => {
-          const participantsList = participants.split(',').map(p => p.trim()).filter(Boolean);
-          if (participantsList.length === 0) participantsList.push('Maximilian Koch');
+      const result = await analyzeCallWithGemini({
+        apiKey: settings?.geminiApiKey || '',
+        model: settings?.geminiModel,
+        language,
+        title: title.trim(),
+        participants: participantsList,
+        callDate,
+        audio: audioPart,
+        transcriptText,
+        skipTranscript: Boolean(parsedTranscript && parsedTranscript.length > 0)
+      });
 
-          let realAudioUrl: string | undefined = undefined;
-          let realDuration = 120;
+      const finalTranscript =
+        parsedTranscript && parsedTranscript.length > 0
+          ? parsedTranscript
+          : result.transcript;
 
-          if (activeTab === 'upload' && fileAudioUrl) {
-            realAudioUrl = fileAudioUrl;
-            realDuration = fileDurationSec > 0 ? fileDurationSec : 150;
-          } else if (activeTab === 'record') {
-            realAudioUrl = recordedAudioUrl || undefined;
-            realDuration = Math.max(recordSeconds, 1);
-          }
+      if (finalTranscript.length === 0 && !result.summary.executiveSummary) {
+        throw new GeminiError(
+          uiLanguage === 'en'
+            ? 'Gemini returned an empty transcript and summary.'
+            : 'Gemini hat ein leeres Transkript und keine Zusammenfassung geliefert.'
+        );
+      }
 
-          // Gather real text content
-          let rawTranscriptText = '';
-          if (activeTab === 'record') {
-            rawTranscriptText = recordedTranscriptInput.trim() || liveTranscript.trim();
-            if (!rawTranscriptText && title.trim().toLowerCase() === 'test') {
-              rawTranscriptText = 'Test Test Test';
-            }
-          } else if (activeTab === 'transcript' && pastedTranscript.trim()) {
-            rawTranscriptText = pastedTranscript.trim();
-          }
+      const durationFromTranscript = finalTranscript.length
+        ? Math.max(...finalTranscript.map(seg => seg.endTime || 0))
+        : 0;
 
-          let finalTranscript: TranscriptSegment[] = [];
-          if (rawTranscriptText) {
-            const parsed = parseTranscriptContent(rawTranscriptText, participantsList[0]);
-            finalTranscript = parsed.segments;
-          } else {
-            // Default transcript if only audio was uploaded/recorded
-            finalTranscript = [
-              {
-                id: 't-1',
-                speaker: participantsList[0] || 'Sprecher 1',
-                startTime: 0,
-                endTime: Math.min(realDuration, 45),
-                text: language === 'de'
-                  ? `Audio-Aufnahme zu "${title}" erfolgreich erfasst. Dauer: ${formatTime(realDuration)}.`
-                  : `Audio recording for "${title}" successfully captured. Duration: ${formatTime(realDuration)}.`
-              }
-            ];
-            rawTranscriptText = finalTranscript[0].text;
-          }
+      const generatedCall: CallRecord = {
+        id: 'call-' + Date.now(),
+        title: title.trim(),
+        date: callDate,
+        duration: realDuration || durationFromTranscript || 1,
+        audioDurationFormatted: formatTime(realDuration || durationFromTranscript || 1),
+        audioUrl: settings?.autoDeleteAudio ? undefined : realAudioUrl,
+        participants: participantsList,
+        language,
+        status: 'ready',
+        summary: result.summary,
+        actionItems: result.actionItems,
+        transcript: finalTranscript
+      };
 
-          // Extract real summary and action items
-          const { summary, actionItems } = extractSummaryAndActionItems(
-            rawTranscriptText,
-            title,
-            participantsList,
-            language
-          );
-
-          const generatedCall: CallRecord = {
-            id: 'call-' + Date.now(),
-            title: title.trim(),
-            date: new Date().toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' }),
-            duration: realDuration,
-            audioDurationFormatted: formatTime(realDuration),
-            audioUrl: realAudioUrl,
-            participants: participantsList,
-            language: language,
-            status: 'ready',
-            summary,
-            actionItems,
-            transcript: finalTranscript
-          };
-
-          setIsProcessing(false);
-          onCallCreated(generatedCall);
-          onClose();
-        }, 800);
-      }, 800);
-    }, 800);
+      setIsProcessing(false);
+      onCallCreated(generatedCall);
+      onClose();
+    } catch (err) {
+      const message = err instanceof GeminiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : (uiLanguage === 'en' ? 'The Gemini request failed.' : 'Die Gemini-Anfrage ist fehlgeschlagen.');
+      setProcessingError(message);
+      setIsProcessing(false);
+    }
   };
 
   return (
@@ -581,17 +493,31 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <h2 className="modal-title">{t.title}</h2>
-            <span style={{
-              fontSize: '0.65rem',
-              fontWeight: 700,
-              backgroundColor: 'var(--success-light)',
-              color: 'var(--success)',
-              border: '1px solid var(--success)',
-              padding: '0.15rem 0.45rem',
-              borderRadius: '12px'
-            }}>
-              LIVE
-            </span>
+            {cliReady ? (
+              <span style={{
+                fontSize: '0.65rem',
+                fontWeight: 700,
+                backgroundColor: 'var(--success-light)',
+                color: 'var(--success)',
+                border: '1px solid var(--success)',
+                padding: '0.15rem 0.45rem',
+                borderRadius: '12px'
+              }}>
+                Gemini CLI
+              </span>
+            ) : (
+              <span style={{
+                fontSize: '0.65rem',
+                fontWeight: 700,
+                backgroundColor: 'var(--warning-light, #fef3c7)',
+                color: 'var(--warning, #b45309)',
+                border: '1px solid var(--warning, #f59e0b)',
+                padding: '0.15rem 0.45rem',
+                borderRadius: '12px'
+              }}>
+                {uiLanguage === 'en' ? 'CLI not connected' : 'CLI nicht verbunden'}
+              </span>
+            )}
           </div>
           <button className="btn-icon" onClick={onClose}>✕</button>
         </div>
@@ -830,10 +756,11 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
               <div style={{ display: 'flex', gap: '1rem' }}>
                 <div style={{ flex: 2 }}>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    Teilnehmer (Komma-getrennt)
+                    {t.fieldParticipants}
                   </label>
                   <input
                     type="text"
+                    placeholder={t.participantsPlaceholder}
                     style={{ width: '100%' }}
                     value={participants}
                     onChange={e => setParticipants(e.target.value)}
@@ -855,19 +782,43 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '1.25rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={consentChecked}
+                  onChange={e => setConsentChecked(e.target.checked)}
+                  style={{ marginTop: '0.15rem' }}
+                />
+                <span>
+                  <strong style={{ color: 'var(--text-primary)' }}>{t.gdprLabel}</strong>
+                  {t.gdprText}
+                </span>
+              </label>
+
+              {processingError && (
+                <div style={{ color: 'var(--danger)', fontSize: '0.85rem', background: 'var(--danger-light, rgba(239,68,68,0.08))', border: '1px solid var(--danger)', borderRadius: 'var(--radius-sm)', padding: '0.6rem 0.75rem' }}>
+                  {processingError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.25rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                   <SparklesIcon size={14} style={{ color: 'var(--accent)' }} />
-                  KI-Provider: <strong style={{ color: 'var(--text-primary)' }}>{settings?.aiProvider === 'openai' ? 'OpenAI' : settings?.aiProvider === 'anthropic' ? 'Anthropic' : 'Gemini CLI (Aktiv)'}</strong>
+                  {uiLanguage === 'en' ? 'Provider:' : 'KI-Provider:'}{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {cliReady
+                      ? (settings?.geminiModel || cliStatus?.defaultModel || 'gemini-3.1-flash-lite')
+                      : (uiLanguage === 'en' ? 'Gemini CLI required' : 'Gemini CLI erforderlich')}
+                  </strong>
                 </span>
 
                 <div style={{ display: 'flex', gap: '0.75rem' }}>
                   <button className="btn-secondary" onClick={onClose}>
-                    Abbrechen
+                    {t.cancel}
                   </button>
                   <button className="btn-primary" onClick={handleStartProcessing}>
                     <SparklesIcon size={16} />
-                    Transkribieren & Zusammenfassen
+                    {t.startAnalysis}
                   </button>
                 </div>
               </div>

@@ -12,6 +12,7 @@ import { NewCallModal } from './components/NewCallModal';
 const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: 'gemini-cli',
   geminiApiKey: '',
+  geminiModel: 'gemini-3.1-flash-lite',
   openaiApiKey: '',
   anthropicApiKey: '',
   whisperApiKey: '',
@@ -166,18 +167,18 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-layout">
-      <Navbar
+        <Navbar
         currentView={currentView}
         setCurrentView={(view) => {
           setCurrentView(view);
           setSelectedCallId(null);
         }}
         openNewCallModal={() => setIsModalOpen(true)}
-        theme={theme}
-        toggleTheme={toggleTheme}
         openTodosCount={openTodosCount}
         uiLanguage={uiLanguage}
         setUiLanguage={setUiLanguage}
+        theme={theme}
+        toggleTheme={toggleTheme}
       />
 
       <main className="main-content">
@@ -187,6 +188,7 @@ export const App: React.FC = () => {
             onBack={() => setSelectedCallId(null)}
             onUpdateCall={handleUpdateCall}
             uiLanguage={uiLanguage}
+            settings={settings}
           />
         ) : currentView === 'dashboard' ? (
           <Dashboard
@@ -209,6 +211,8 @@ export const App: React.FC = () => {
             onResetData={handleResetData}
             uiLanguage={uiLanguage}
             onLanguageChange={(lang) => setUiLanguage(lang)}
+            theme={theme}
+            toggleTheme={toggleTheme}
           />
         )}
       </main>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { CallRecord, ActionItem } from '../types';
+import { AppSettings, CallRecord, ActionItem } from '../types';
 import { UiLanguage, translations } from '../data/translations';
+import { GeminiError, translateCallWithGemini } from '../services/gemini';
 import {
   ArrowLeftIcon,
   PlayIcon,
@@ -22,13 +23,15 @@ interface CallDetailProps {
   onBack: () => void;
   onUpdateCall: (updatedCall: CallRecord) => void;
   uiLanguage?: UiLanguage;
+  settings?: AppSettings;
 }
 
 export const CallDetail: React.FC<CallDetailProps> = ({
   call,
   onBack,
   onUpdateCall,
-  uiLanguage = 'de'
+  uiLanguage = 'de',
+  settings
 }) => {
   const t = translations[uiLanguage].callDetail;
   const [activeTab, setActiveTab] = useState<'summary' | 'todos' | 'transcript'>('summary');
@@ -38,6 +41,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   const [filterAssignee, setFilterAssignee] = useState<string>('all');
   const [filterPriority, setFilterPriority] = useState<string>('all');
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [isTranslating, setIsTranslating] = useState(false);
 
   // New todo inputs
   const [isAddingTodo, setIsAddingTodo] = useState(false);
@@ -183,7 +187,38 @@ CallSummarizer
   };
 
   const handlePrintPDF = () => {
-    window.print();
+    setActiveTab('summary');
+    window.setTimeout(() => window.print(), 50);
+  };
+
+  const handleLanguageChange = async (nextLanguage: 'de' | 'en') => {
+    if (nextLanguage === activeLanguage) return;
+    setIsTranslating(true);
+    try {
+      const translated = await translateCallWithGemini({
+        apiKey: settings?.geminiApiKey || '',
+        model: settings?.geminiModel,
+        targetLanguage: nextLanguage,
+        summary: call.summary,
+        actionItems: call.actionItems
+      });
+      onUpdateCall({
+        ...call,
+        language: nextLanguage,
+        summary: translated.summary,
+        actionItems: translated.actionItems
+      });
+      setActiveLanguage(nextLanguage);
+    } catch (err) {
+      const message = err instanceof GeminiError
+        ? err.message
+        : (uiLanguage === 'en'
+          ? 'Could not translate this summary with Gemini.'
+          : 'Die Zusammenfassung konnte mit Gemini nicht übersetzt werden.');
+      showNotification(message);
+    } finally {
+      setIsTranslating(false);
+    }
   };
 
   const getSalesforceSummaryText = () => {
@@ -203,16 +238,16 @@ CallSummarizer
 📌 Call: ${call.title} | ${call.date}
 👥 Teilnehmer: ${call.participants.join(', ')}
 
-⚙️ TECHNISCHE KERNAUSSAGEN:
+⚙️ KERNAUSSAGEN:
 ${call.summary.executiveSummary}
 
-🎯 ARCHITEKTUR & BESCHLÜSSE:
+🎯 BESCHLÜSSE / ERKENNTNISSE:
 ${decisionsStr}
 
-⚠️ OFFENE PUNKTE & RISIKEN:
+⚠️ OFFENE PUNKTE / BLOCKER:
 ${questionsStr}
 
-✅ NÄCHSTE SCHRITTE / ACTION ITEMS:
+✅ NEXT STEPS:
 ${todosStr}`;
   };
 
@@ -231,18 +266,6 @@ ${todosStr}`;
   const handleCopySalesforce = () => {
     navigator.clipboard?.writeText(technicalSummaryText);
     showNotification('Technische Summary für Salesforce in die Zwischenablage kopiert!');
-  };
-
-  const handlePostToSalesforce = () => {
-    showNotification('✓ Erfolgreich als Notiz & Chatter-Eintrag in Salesforce gepostet!');
-  };
-
-  const handleSyncTool = (toolName: string) => {
-    if (toolName.includes('Salesforce')) {
-      showNotification('✓ Technische Summary erfolgreich mit Salesforce CRM synchronisiert!');
-    } else {
-      showNotification(`Erfolgreich mit ${toolName} synchronisiert!`);
-    }
   };
 
   const showNotification = (msg: string) => {
@@ -311,12 +334,19 @@ ${todosStr}`;
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <select
               value={activeLanguage}
-              onChange={e => setActiveLanguage(e.target.value as any)}
+              onChange={e => handleLanguageChange(e.target.value as 'de' | 'en')}
+              disabled={isTranslating}
               style={{ height: 36 }}
+              title={t.summaryLangLabel}
             >
               <option value="de">Deutsch (DE)</option>
               <option value="en">English (EN)</option>
             </select>
+            {isTranslating && (
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                {uiLanguage === 'en' ? 'Translating…' : 'Übersetze…'}
+              </span>
+            )}
 
             <button className="btn-secondary" onClick={handleCopySalesforce} title="Technische Summary für Salesforce kopieren">
               <SalesforceIcon size={16} style={{ color: '#00a1e0' }} />
@@ -337,24 +367,6 @@ ${todosStr}`;
               <ShareIcon size={16} />
               <span>{t.pdf}</span>
             </button>
-
-            <select
-              style={{ height: 36 }}
-              onChange={e => {
-                if (e.target.value) {
-                  handleSyncTool(e.target.value);
-                  e.target.value = '';
-                }
-              }}
-              defaultValue=""
-            >
-              <option value="" disabled>{t.exportTo}</option>
-              <option value="Salesforce CRM">Salesforce CRM (Chatter / Notes)</option>
-              <option value="Notion">{t.exportNotion}</option>
-              <option value="Jira">{t.exportJira}</option>
-              <option value="Trello">Trello Board</option>
-              <option value="Google Kalender">Google Kalender</option>
-            </select>
           </div>
         </div>
       </div>
@@ -451,7 +463,7 @@ ${todosStr}`;
 
       {/* Tab: Summary */}
       {activeTab === 'summary' && (
-        <div>
+        <div className="print-summary">
           {/* Executive Summary */}
           <div className="section-card">
             <h3 className="section-title">
@@ -482,16 +494,6 @@ ${todosStr}`;
               </div>
 
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button
-                  className="btn-primary"
-                  onClick={handlePostToSalesforce}
-                  title="Als Notiz / Chatter-Eintrag in Salesforce posten"
-                  style={{ backgroundColor: '#00a1e0', borderColor: '#00a1e0', boxShadow: '0 2px 4px rgba(0, 161, 224, 0.25)' }}
-                >
-                  <SalesforceIcon size={16} />
-                  <span>In Salesforce posten</span>
-                </button>
-
                 <button
                   className="btn-secondary"
                   onClick={handleCopySalesforce}
