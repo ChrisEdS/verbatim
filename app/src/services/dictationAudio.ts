@@ -16,7 +16,7 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveDictationAudio(key: string, blob: Blob): Promise<void> {
+export async function saveAudioBlob(key: string, blob: Blob): Promise<void> {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
@@ -27,7 +27,7 @@ export async function saveDictationAudio(key: string, blob: Blob): Promise<void>
   db.close();
 }
 
-export async function loadDictationAudio(key: string): Promise<Blob | null> {
+export async function loadAudioBlob(key: string): Promise<Blob | null> {
   const db = await openDb();
   const blob = await new Promise<Blob | null>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
@@ -39,7 +39,7 @@ export async function loadDictationAudio(key: string): Promise<Blob | null> {
   return blob;
 }
 
-export async function deleteDictationAudio(key: string): Promise<void> {
+export async function deleteAudioBlob(key: string): Promise<void> {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
@@ -49,3 +49,7 @@ export async function deleteDictationAudio(key: string): Promise<void> {
   });
   db.close();
 }
+
+export const saveDictationAudio = saveAudioBlob;
+export const loadDictationAudio = loadAudioBlob;
+export const deleteDictationAudio = deleteAudioBlob;

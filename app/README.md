@@ -27,7 +27,9 @@ Da du nicht programmieren musst, gibt es drei sehr einfache Wege, die App wie ei
 ### Option 1: Der macOS Doppelklick-Starter (Einfachste Methode)
 1. Öffne im Finder den Ordner `call-recorder/app/`.
 2. Mache einen Doppelklick auf die Datei **`Start-CallSummarizer.command`**.
-3. CallSummarizer startet sofort in einem eigenständigen, sauberen Desktop-Fenster (ohne störende Browserleisten).
+3. Das Skript startet **`npm run dev`** (Vite auf `http://127.0.0.1:5173`) inkl. **Gemini-CLI-Bridge** (`/api/gemini`) und öffnet die App in einem Desktop-Fenster.
+
+> **Hinweis:** Ein reiner Static-Server auf `dist/` bietet **keine** CLI-Bridge. Für KI ohne API-Key immer den Dev-Server oder `npm run preview` (mit gebautem `dist`) nutzen.
 
 > **💡 macOS Sicherheitshinweis („Apple konnte nicht verifizieren...“):**
 > Da macOS bei neu erstellten oder heruntergeladenen Skripten nachfragt:
@@ -111,7 +113,8 @@ Die Anwendung unterstützt die direkte Authentifizierung mit dem Google Gemini C
 ---
 
 ## 🛡️ Datenschutz & DSGVO (EU-Standard)
-- **Einwilligungs-Checkbox:** Vor jeder Aufnahme muss bestätigt werden, dass alle Teilnehmer informiert wurden.
-- **Lokale Datenhaltung:** Transkripte und API-Schlüssel verbleiben lokal im Browser/Desktop (`localStorage`).
-- **Kein Modell-Training:** Audio- und Textdaten werden niemals zum Trainieren öffentlicher KI-Modelle verwendet.
-- **Vollständige Datenlöschung:** Einzelne Calls oder alle Kontodaten können mit einem Klick unwiderruflich gelöscht werden.
+- **Einwilligung vor Mikrofon:** Live-Aufnahme (Call & Diktat) startet erst nach bestätigter Checkbox (§ 201 StGB / DSGVO). Globale Einwilligung kann in den Einstellungen gespeichert werden.
+- **Lokale Datenhaltung:** Metadaten und Transkripte in `localStorage`; **Call-Audio** in **IndexedDB** (nicht in `localStorage`).
+- **Google Gemini:** Transkripte und optional Audio werden zur Analyse an die **lokale Gemini CLI** oder (falls konfiguriert) die **Google Generative Language API** übertragen. Es gibt **keine technische Garantie**, dass Google die Daten nicht für Modellverbesserung nutzt — siehe Anbieterbedingungen.
+- **Upload-Limit:** Audio/Video-Upload ca. **15 MB** (RAM/Base64-Pfad).
+- **Datenlöschung:** Einzelne Calls oder alle lokalen Daten in den Einstellungen löschbar; optional „Audio nach Transkription löschen“.

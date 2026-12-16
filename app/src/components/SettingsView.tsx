@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AppSettings } from '../types';
-import { SettingsIcon, SparklesIcon, CheckCircleIcon, MonitorIcon, CopyIcon, SunIcon, MoonIcon } from './Icons';
-import { UiLanguage, translations } from '../data/translations';
+import { SparklesIcon, CheckCircleIcon, MonitorIcon, SunIcon, MoonIcon } from './Icons';
+import { translations, UiLanguage } from '../data/translations';
 import { GeminiCliStatus, getGeminiCliStatus } from '../services/gemini';
 import { trelloAuthorizeUrl } from '../services/trello';
 import { GeminiModelSelect } from './GeminiModelSelect';
@@ -26,6 +26,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   toggleTheme
 }) => {
   const t = translations[uiLanguage].settings;
+  const tc = translations[uiLanguage].common;
+  const tnc = translations[uiLanguage].newCall;
   const [formData, setFormData] = useState<AppSettings>(settings);
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [cliStatus, setCliStatus] = useState<GeminiCliStatus | null>(null);
@@ -79,7 +81,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
             <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
               <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Mikrofon & Audio</strong>
-              <span>Aufnahme im Browser. Dateien gehen an die lokale Gemini CLI.</span>
+              <span>{tc.googleTransferNotice}</span>
             </div>
             <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
               <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Transkription</strong>
@@ -105,15 +107,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
                   Bevorzugter KI-Provider
                 </label>
-                <select
+                <input
                   style={{ width: '100%', padding: '0.3rem', fontSize: '0.8rem' }}
-                  value={formData.aiProvider || 'gemini-cli'}
-                  onChange={e => setFormData({ ...formData, aiProvider: e.target.value as any })}
-                >
-                  <option value="gemini-cli">Google Gemini CLI – Empfohlen</option>
-                  <option value="openai">OpenAI (Whisper Audio-Transkription & GPT-4o)</option>
-                  <option value="anthropic">Anthropic (Claude 3.5 Sonnet)</option>
-                </select>
+                  value="Google Gemini CLI"
+                  readOnly
+                />
               </div>
               <div style={{
                 marginTop: '1.2rem',
@@ -121,15 +119,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 alignItems: 'center',
                 padding: '0.25rem 0.5rem',
                 borderRadius: '6px',
-                background: formData.aiProvider === 'gemini-cli' ? 'var(--accent-light)' : 'rgba(255,255,255,0.05)',
-                color: formData.aiProvider === 'gemini-cli' ? 'var(--accent)' : 'var(--text-secondary)',
+                background: 'var(--accent-light)',
+                color: 'var(--accent)',
                 fontSize: '0.75rem',
                 fontWeight: 600,
                 whiteSpace: 'nowrap'
               }}>
-                {formData.aiProvider === 'gemini-cli'
-                  ? (cliReady ? '✓ Gemini CLI aktiv' : 'CLI nicht erreichbar')
-                  : `Ausgewählt: ${formData.aiProvider.toUpperCase()}`}
+                {cliReady ? '✓ Gemini CLI aktiv' : 'CLI nicht erreichbar'}
               </div>
             </div>
 
@@ -138,7 +134,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 padding: '0.5rem',
                 borderRadius: '6px',
                 border: formData.aiProvider === 'gemini-cli' ? '1px solid var(--accent)' : '1px solid var(--border-color)',
-                background: formData.aiProvider === 'gemini-cli' ? 'rgba(99, 102, 241, 0.06)' : 'transparent'
+                background: 'var(--accent-light)'
               }}>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
                   Optional: Gemini API Key (nur falls CLI nicht reicht)
@@ -168,33 +164,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     : 'Wird von der lokalen Gemini CLI genutzt (`gemini -m …`). Bei Quota weicht die App auf ein Fallback aus.'}
                 </p>
               </div>
-
-              <div style={{ padding: '0.5rem' }}>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
-                  OpenAI API Key
-                </label>
-                <input
-                  type="password"
-                  placeholder="sk-proj-..."
-                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
-                  value={formData.openaiApiKey}
-                  onChange={e => setFormData({ ...formData, openaiApiKey: e.target.value })}
-                />
-              </div>
-
-              <div style={{ padding: '0.5rem', gridColumn: '1 / -1' }}>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
-                  Anthropic API Key
-                </label>
-                <input
-                  type="password"
-                  placeholder="sk-ant-..."
-                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
-                  value={formData.anthropicApiKey}
-                  onChange={e => setFormData({ ...formData, anthropicApiKey: e.target.value })}
-                />
-              </div>
             </div>
+            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>{tc.googleTransferNotice}</p>
           </div>
         </div>
 
@@ -292,8 +263,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <option value="markdown">{t.formatMarkdown}</option>
                 <option value="email">{t.formatEmail}</option>
                 <option value="pdf">{t.formatPdf}</option>
+                <option value="calendar">{t.formatCalendar}</option>
               </select>
             </div>
+
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.8rem', gridColumn: '1 / -1' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(formData.autoDeleteAudio)}
+                onChange={e => setFormData({ ...formData, autoDeleteAudio: e.target.checked })}
+                style={{ marginTop: '0.15rem' }}
+              />
+              <span>{tnc.autoDeleteAudio}</span>
+            </label>
 
             <div>
               <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
@@ -320,23 +302,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.8rem' }}>
-            <div className="path-row">
-              <div>
-                <strong style={{ color: 'var(--text-primary)', marginRight: '0.5rem' }}>📁 Lokaler Pfad:</strong>
-                <code style={{ fontSize: '0.75rem', color: 'var(--accent)' }}>/Users/cscherm/Documents/Github/call-recorder</code>
-              </div>
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ padding: '0.15rem 0.4rem', fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
-                onClick={() => {
-                  navigator.clipboard?.writeText('/Users/cscherm/Documents/Github/call-recorder');
-                  alert('Pfad kopiert!');
-                }}
-              >
-                <CopyIcon size={10} /> Kopieren
-              </button>
-            </div>
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{t.desktopText}</p>
+            <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{t.privacyNote}</p>
 
             <details style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
               <summary style={{ fontWeight: 600, color: 'var(--text-primary)', outline: 'none' }}>💻 Wie wird die App nativ gestartet?</summary>

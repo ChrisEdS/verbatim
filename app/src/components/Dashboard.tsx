@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CallRecord } from '../types';
 import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon } from './Icons';
-import { UiLanguage, translations } from '../data/translations';
+import { translations, UiLanguage } from '../data/translations';
+import { formatCallDuration } from '../services/calls';
 import { formatParticipant } from '../services/participants';
 
 interface DashboardProps {
@@ -11,6 +12,8 @@ interface DashboardProps {
   uiLanguage?: UiLanguage;
 }
 
+type StatusFilter = 'all' | 'open' | 'done';
+
 export const Dashboard: React.FC<DashboardProps> = ({
   calls,
   onSelectCall,
@@ -18,18 +21,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
   uiLanguage = 'de'
 }) => {
   const t = translations[uiLanguage].dashboard;
+  const tc = translations[uiLanguage].common;
   const [searchTerm, setSearchTerm] = useState('');
   const [languageFilter, setLanguageFilter] = useState<'all' | 'de' | 'en'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  // Metrics
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const totalCalls = calls.length;
   const totalMinutes = Math.round(calls.reduce((acc, c) => acc + c.duration, 0) / 60);
   const openTodosCount = calls.reduce(
-    (acc, c) => acc + c.actionItems.filter(t => !t.completed).length,
+    (acc, c) => acc + c.actionItems.filter(todo => !todo.completed).length,
     0
   );
+  const totalTodos = calls.reduce((acc, c) => acc + c.actionItems.length, 0);
 
-  // Filtered calls
   const filteredCalls = calls.filter(call => {
     const matchesSearch =
       call.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -39,8 +55,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
       Boolean(call.summary.technicalSummary && call.summary.technicalSummary.toLowerCase().includes(searchTerm.toLowerCase()));
 
     const matchesLang = languageFilter === 'all' || call.language === languageFilter;
+    const pending = call.actionItems.filter(todo => !todo.completed).length;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'open' && pending > 0) ||
+      (statusFilter === 'done' && pending === 0 && call.actionItems.length > 0);
 
-    return matchesSearch && matchesLang;
+    return matchesSearch && matchesLang && matchesStatus;
   });
 
   return (
@@ -51,11 +72,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <p>{uiLanguage === 'en' ? 'Meetings, notes, and summaries.' : 'Meetings, Notizen und Zusammenfassungen.'}</p>
         </div>
       </div>
-      {/* Metrics Row */}
       <div className="metrics-grid">
         <div className="metric-card">
           <div className="metric-label">
-            <span>Erfasste Calls gesamt</span>
+            <span>{t.metricTotalCalls}</span>
             <ClockIcon size={16} />
           </div>
           <div className="metric-value">{totalCalls}</div>
@@ -63,53 +83,61 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         <div className="metric-card">
           <div className="metric-label">
-            <span>Gesamte Call-Dauer</span>
+            <span>{t.metricTotalDuration}</span>
             <ClockIcon size={16} />
           </div>
-          <div className="metric-value">{totalMinutes} min</div>
+          <div className="metric-value">
+            {totalMinutes} {t.minutes}
+          </div>
         </div>
 
         <div className="metric-card">
           <div className="metric-label">
-            <span>Offene Action Items</span>
+            <span>{t.metricOpenTodos}</span>
             <CheckCircleIcon size={16} />
           </div>
           <div className="metric-value" style={{ color: openTodosCount > 0 ? 'var(--warning)' : 'var(--success)' }}>
-            {openTodosCount} / {calls.reduce((acc, c) => acc + c.actionItems.length, 0)}
+            {openTodosCount} / {totalTodos}
           </div>
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
       <div className="filter-bar">
         <div className="search-box">
           <SearchIcon size={16} />
           <input
-            type="text"
-            placeholder="Calls nach Titel, Teilnehmern oder Inhalten durchsuchen... (⌘K)"
+            ref={searchRef}
+            id="dashboard-search"
+            type="search"
+            placeholder={t.searchPlaceholder}
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
+            aria-label={t.searchPlaceholder}
           />
         </div>
 
         <div className="filter-group">
           <select
             value={languageFilter}
-            onChange={e => setLanguageFilter(e.target.value as any)}
+            onChange={e => setLanguageFilter(e.target.value as 'all' | 'de' | 'en')}
+            aria-label={t.filterAllLanguages}
           >
-            <option value="all">Alle Sprachen</option>
-            <option value="de">Nur Deutsch</option>
-            <option value="en">Nur Englisch</option>
+            <option value="all">{t.filterAllLanguages}</option>
+            <option value="de">{t.filterGermanOnly}</option>
+            <option value="en">{t.filterEnglishOnly}</option>
           </select>
-          <select defaultValue="all">
-            <option value="all">Alle Status</option>
-            <option value="open">Offene To-Dos</option>
-            <option value="done">Erledigt</option>
+          <select
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value as StatusFilter)}
+            aria-label={t.filterAllStatus}
+          >
+            <option value="all">{t.filterAllStatus}</option>
+            <option value="open">{t.filterOpenTodos}</option>
+            <option value="done">{t.filterDoneTodos}</option>
           </select>
         </div>
       </div>
 
-      {/* Calls Grid */}
       {filteredCalls.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '4rem 1rem', color: 'var(--text-muted)' }}>
           <p style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>{t.noCallsFound}</p>
@@ -118,18 +146,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
       ) : (
         <div className="calls-grid">
           {filteredCalls.map(call => {
-            const pendingTodos = call.actionItems.filter(t => !t.completed).length;
+            const pendingTodos = call.actionItems.filter(todo => !todo.completed).length;
 
             return (
-              <div
+              <button
                 key={call.id}
-                className="call-card"
+                type="button"
+                className="call-card call-card-button"
                 onClick={() => onSelectCall(call.id)}
               >
                 <div>
                   <div className="call-card-header">
                     <div className="call-meta">
-                      <span>{call.date} • 02:00</span>
+                      <span>
+                        {call.date} • {formatCallDuration(call)}
+                      </span>
+                      {call.isSample && (
+                        <span className="badge badge-muted" style={{ padding: '0.1rem 0.3rem', fontSize: '0.65rem' }}>
+                          {tc.sampleBadge}
+                        </span>
+                      )}
                       <span className="badge badge-blue" style={{ padding: '0.1rem 0.3rem', fontSize: '0.65rem' }}>
                         {call.language.toUpperCase()}
                       </span>
@@ -152,20 +188,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      {pendingTodos} To-Dos
+                      {pendingTodos} {t.todosCount}
                     </span>
 
                     <button
-                      className="btn-icon"
-                      style={{ width: 24, height: 24, border: 'none', background: 'transparent' }}
+                      type="button"
+                      className="btn-icon call-delete-btn"
                       title={t.deleteCall}
-                      onClick={(e) => onDeleteCall(call.id, e)}
+                      aria-label={t.deleteCall}
+                      onClick={e => onDeleteCall(call.id, e)}
                     >
                       <TrashIcon size={14} />
                     </button>
                   </div>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

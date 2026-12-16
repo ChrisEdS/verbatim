@@ -1,13 +1,33 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { CallRecord, AppSettings, CallParticipant, TranscriptSegment } from '../types';
+import { CallRecord, AppSettings, CallParticipant, MeetingTemplate, SummaryFocus } from '../types';
 import { ParticipantEditor } from './ParticipantEditor';
 import { compactParticipants, firstParticipantName, participantLabels } from '../services/participants';
 import { GeminiModelSelect } from './GeminiModelSelect';
 import { UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
 import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
 import { useInNoteSearch } from '../hooks/useInNoteSearch';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { UiLanguage, translations } from '../data/translations';
-import { analyzeCallWithGemini, fileToInlinePart, GeminiCliStatus, GeminiError, getGeminiCliStatus } from '../services/gemini';
+import {
+  analyzeCallWithGemini,
+  fileToInlinePart,
+  GeminiCliStatus,
+  GeminiError,
+  getGeminiCliStatus,
+  MAX_INLINE_BYTES
+} from '../services/gemini';
+import { parseTranscriptContent, formatClock } from '../services/transcript';
+import { saveAudioBlob } from '../services/dictationAudio';
+import {
+  createRecorder,
+  openMicStream,
+  pauseRecorder,
+  resumeRecorder,
+  startSpeechRecognition,
+  stopRecorderWithBlob,
+  stopTracks,
+  type SpeechHandle
+} from '../services/mediaCapture';
 
 interface NewCallModalProps {
   isOpen: boolean;
@@ -17,6 +37,21 @@ interface NewCallModalProps {
   onUpdateSettings?: (patch: Partial<AppSettings>) => void;
   settings?: AppSettings;
   uiLanguage?: UiLanguage;
+  recordingConsent?: boolean;
+  onRecordingConsentChange?: (value: boolean) => void;
+}
+
+function templateToFocus(template: MeetingTemplate): SummaryFocus {
+  switch (template) {
+    case 'sales':
+      return 'sales';
+    case 'workshop':
+      return 'tech';
+    case 'one_on_one':
+      return 'todos';
+    default:
+      return 'balanced';
+  }
 }
 
 export const NewCallModal: React.FC<NewCallModalProps> = ({
@@ -26,46 +61,68 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   onCallCreated,
   onUpdateSettings,
   settings,
-  uiLanguage = 'de'
+  uiLanguage = 'de',
+  recordingConsent,
+  onRecordingConsentChange
 }) => {
-  const t = translations[uiLanguage || settings?.uiLanguage || settings?.defaultLanguage || 'de'].newCall;
+  const t = translations[uiLanguage].newCall;
+  const tc = translations[uiLanguage].common;
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>('upload');
   const [title, setTitle] = useState('');
   const [participants, setParticipants] = useState<CallParticipant[]>([{ name: '', role: '' }]);
   const [language, setLanguage] = useState<'de' | 'en'>(settings?.defaultLanguage || 'de');
-  const [consentChecked, setConsentChecked] = useState(false);
+  const [localConsent, setLocalConsent] = useState(false);
+  const [template, setTemplate] = useState<MeetingTemplate>(settings?.meetingTemplate || 'standard');
+  const [autoDeleteAudio, setAutoDeleteAudio] = useState(Boolean(settings?.autoDeleteAudio));
+  const [dragOver, setDragOver] = useState(false);
 
-  // File upload state
+  const consentChecked = recordingConsent ?? localConsent;
+  const setConsentChecked = (value: boolean) => {
+    setLocalConsent(value);
+    onRecordingConsentChange?.(value);
+  };
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [fileAudioUrl, setFileAudioUrl] = useState<string | null>(null);
   const [fileDurationSec, setFileDurationSec] = useState<number>(0);
 
-  // Live recording state
   const [isRecording, setIsRecording] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
   const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null);
-  const [liveTranscript, setLiveTranscript] = useState<string>('');
-  const [recordedTranscriptInput, setRecordedTranscriptInput] = useState<string>('');
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [recordedTranscriptInput, setRecordedTranscriptInput] = useState('');
   const [privateNotes, setPrivateNotes] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
 
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
-  const recognitionRef = useRef<any>(null);
+  const mimeRef = useRef('audio/webm');
+  const recognitionRef = useRef<SpeechHandle | null>(null);
 
-  // Transcript state
   const transcriptInputRef = useRef<HTMLInputElement | null>(null);
   const [pastedTranscript, setPastedTranscript] = useState('');
   const [transcriptSegmentsCount, setTranscriptSegmentsCount] = useState(0);
 
-  // Processing state
   const [isProcessing, setIsProcessing] = useState(false);
   const [progressStage, setProgressStage] = useState('');
   const [processingError, setProcessingError] = useState<string | null>(null);
   const [cliStatus, setCliStatus] = useState<GeminiCliStatus | null>(null);
+
+  const closeOrMinimize = () => {
+    if (isRecording) {
+      setActiveTab('record');
+      onClose();
+      return;
+    }
+    onClose();
+  };
+
+  useModalA11y(isOpen && !isRecording, closeOrMinimize, dialogRef);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -80,182 +137,159 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     snapshotOnOpen: true
   });
 
-  // Live recording timer
   useEffect(() => {
-    let interval: any = null;
-    if (isRecording) {
-      interval = setInterval(() => {
-        setRecordSeconds(s => s + 1);
-      }, 1000);
-    } else {
-      clearInterval(interval);
+    let interval: ReturnType<typeof setInterval> | undefined;
+    if (isRecording && !isPaused) {
+      interval = setInterval(() => setRecordSeconds(s => s + 1), 1000);
     }
-    return () => clearInterval(interval);
-  }, [isRecording]);
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isRecording, isPaused]);
 
-  // Clean up streams on unmount
+  useEffect(() => {
+    if (!isRecording) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = tc.recordingLeaveWarning;
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isRecording, tc.recordingLeaveWarning]);
+
   useEffect(() => {
     return () => {
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      }
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch (e) {}
-      }
+      stopTracks(mediaStreamRef.current);
+      recognitionRef.current?.stop();
+      if (fileAudioUrl) URL.revokeObjectURL(fileAudioUrl);
+      if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Format MM:SS
-  const formatTime = (sec: number) => {
-    const m = Math.floor(sec / 60).toString().padStart(2, '0');
-    const s = Math.floor(sec % 60).toString().padStart(2, '0');
-    return `${m}:${s}`;
-  };
-
-  // 1. File Upload Handler
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const applyFile = (file: File) => {
+    if (file.size > MAX_INLINE_BYTES) {
+      setProcessingError(tc.uploadMaxSize);
+      return;
+    }
+    setProcessingError(null);
+    if (fileAudioUrl) URL.revokeObjectURL(fileAudioUrl);
     setUploadedFile(file);
     const url = URL.createObjectURL(file);
     setFileAudioUrl(url);
-
-    // Load actual duration from file
     const tempAudio = new Audio(url);
     tempAudio.onloadedmetadata = () => {
       const dur = Math.round(tempAudio.duration);
-      if (!isNaN(dur) && dur > 0) {
-        setFileDurationSec(dur);
-      } else {
-        setFileDurationSec(120);
-      }
+      setFileDurationSec(!isNaN(dur) && dur > 0 ? dur : 120);
     };
-
     if (!title.trim()) {
       const suggested = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
       setTitle(suggested.charAt(0).toUpperCase() + suggested.slice(1));
     }
   };
 
-  // 2. Microphone Recording Handlers
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) applyFile(file);
+  };
+
   const startLiveRecording = async () => {
+    if (!consentChecked) {
+      setMicError(t.consentBeforeMic);
+      return;
+    }
     setMicError(null);
     audioChunksRef.current = [];
+    if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
     setRecordedAudioUrl(null);
     setRecordedAudioBlob(null);
     setLiveTranscript('');
     setRecordedTranscriptInput('');
     setRecordSeconds(0);
+    setIsPaused(false);
 
     try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('Dein Browser unterstützt keine Audioaufnahme (getUserMedia fehlt).');
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await openMicStream(() => {
+        setMicError(tc.micDeviceLost);
+        void stopLiveRecording();
+      });
       mediaStreamRef.current = stream;
-
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-        ? 'audio/mp4'
-        : '';
-
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const { recorder, mimeType } = createRecorder(stream, chunk => {
+        audioChunksRef.current.push(chunk);
+      });
+      mimeRef.current = mimeType;
       mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: mimeType || 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        setRecordedAudioBlob(blob);
-        setRecordedAudioUrl(url);
-      };
-
-      recorder.start(1000);
-
-      // Web Speech API for real-time live transcription
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        try {
-          const recognition = new SpeechRecognition();
-          recognition.continuous = true;
-          recognition.interimResults = true;
-          recognition.lang = language === 'de' ? 'de-DE' : 'en-US';
-
-          recognition.onresult = (event: any) => {
-            let fullText = '';
-            for (let i = 0; i < event.results.length; i++) {
-              fullText += event.results[i][0].transcript + ' ';
-            }
-            const cleanText = fullText.trim();
-            setLiveTranscript(cleanText);
-            setRecordedTranscriptInput(cleanText);
-          };
-
-          recognition.onerror = (err: any) => {
-            console.warn('SpeechRecognition error:', err);
-          };
-
-          recognition.start();
-          recognitionRef.current = recognition;
-        } catch (err) {
-          console.warn('Could not initialize SpeechRecognition:', err);
-        }
-      }
-
+      recognitionRef.current = startSpeechRecognition({
+        lang: language,
+        onResult: text => {
+          setLiveTranscript(text);
+          setRecordedTranscriptInput(text);
+        },
+        onError: err => console.warn('SpeechRecognition error:', err)
+      });
       setIsRecording(true);
-    } catch (err: any) {
-      console.error('Microphone error:', err);
-      setMicError('Mikrofon-Zugriff nicht möglich: ' + (err.message || 'Bitte erlaube den Mikrofon-Zugriff im Browser.'));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : tc.micConsentRequired;
+      setMicError(message);
     }
   };
 
-  const stopLiveRecording = () => {
+  const stopLiveRecording = async (): Promise<Blob | null> => {
     setIsRecording(false);
-
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
+    setIsPaused(false);
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    const blob = await stopRecorderWithBlob(
+      mediaRecorderRef.current,
+      audioChunksRef.current,
+      mimeRef.current
+    );
+    stopTracks(mediaStreamRef.current);
+    mediaStreamRef.current = null;
+    mediaRecorderRef.current = null;
+    if (blob) {
+      setRecordedAudioBlob(blob);
+      const url = URL.createObjectURL(blob);
+      setRecordedAudioUrl(prev => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
     }
-
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      mediaStreamRef.current = null;
-    }
-
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch (e) {}
-      recognitionRef.current = null;
-    }
-
     if (!title.trim()) {
-      setTitle('Meeting-Aufnahme: ' + new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+      setTitle(
+        (uiLanguage === 'en' ? 'Meeting recording: ' : 'Meeting-Aufnahme: ') +
+          new Date().toLocaleDateString(language === 'de' ? 'de-DE' : 'en-US', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+      );
+    }
+    return blob;
+  };
+
+  const togglePause = () => {
+    if (!mediaRecorderRef.current) return;
+    if (isPaused) {
+      resumeRecorder(mediaRecorderRef.current);
+      setIsPaused(false);
+    } else {
+      pauseRecorder(mediaRecorderRef.current);
+      setIsPaused(true);
     }
   };
 
-  // 3. Transcript File Import Handler
   const handleTranscriptFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = event => {
       const content = (event.target?.result as string) || '';
       setPastedTranscript(content);
-
       const parsed = parseTranscriptContent(content, firstParticipantName(participants, 'Sprecher 1'));
       setTranscriptSegmentsCount(parsed.segments.length);
-
       if (!title.trim()) {
         const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
         setTitle(cleanName.charAt(0).toUpperCase() + cleanName.slice(1));
@@ -264,110 +298,19 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     reader.readAsText(file);
   };
 
-  // Transcript Parser (supports WebVTT, SRT, or line-by-line speaker text)
-  const parseTranscriptContent = (raw: string, defaultSpeaker: string): { segments: TranscriptSegment[]; fullText: string } => {
-    const lines = raw.split('\n');
-    const segments: TranscriptSegment[] = [];
-    let currentSpeaker = defaultSpeaker;
-    let currentStart = 0;
-    let currentEnd = 30;
-    let currentText = '';
-
-    const isVttOrSrt = raw.includes('-->');
-
-    if (isVttOrSrt) {
-      const timeRegex = /(\d{2}:)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(\d{2}:)?(\d{2}):(\d{2})[.,](\d{3})/;
-      let idCounter = 1;
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line || line === 'WEBVTT' || /^\d+$/.test(line)) continue;
-
-        const timeMatch = line.match(timeRegex);
-        if (timeMatch) {
-          if (currentText.trim()) {
-            segments.push({
-              id: 't-' + idCounter++,
-              speaker: currentSpeaker,
-              startTime: currentStart,
-              endTime: currentEnd,
-              text: currentText.trim()
-            });
-            currentText = '';
-          }
-
-          const parseSec = (h: string, m: string, s: string) => (parseInt(h || '0') * 3600) + (parseInt(m || '0') * 60) + parseInt(s || '0');
-          currentStart = parseSec(timeMatch[1], timeMatch[2], timeMatch[3]);
-          currentEnd = parseSec(timeMatch[5], timeMatch[6], timeMatch[7]);
-        } else {
-          const speakerMatch = line.match(/<v\s+([^>]+)>|([^:]+):/);
-          if (speakerMatch) {
-            currentSpeaker = (speakerMatch[1] || speakerMatch[2]).trim();
-            const cleanLine = line.replace(/<v\s+[^>]+>/, '').replace(/^[^:]+:\s*/, '').trim();
-            if (cleanLine) currentText += (currentText ? ' ' : '') + cleanLine;
-          } else {
-            currentText += (currentText ? ' ' : '') + line;
-          }
-        }
-      }
-
-      if (currentText.trim()) {
-        segments.push({
-          id: 't-' + idCounter++,
-          speaker: currentSpeaker,
-          startTime: currentStart,
-          endTime: currentEnd,
-          text: currentText.trim()
-        });
-      }
-    } else {
-      const paragraphs = raw.split(/\n+/).filter(p => p.trim());
-      let idCounter = 1;
-      let timeOffset = 0;
-
-      for (const para of paragraphs) {
-        let speaker = defaultSpeaker;
-        let text = para.trim();
-
-        const colonIdx = para.indexOf(':');
-        if (colonIdx > 0 && colonIdx < 30) {
-          speaker = para.substring(0, colonIdx).trim();
-          text = para.substring(colonIdx + 1).trim();
-        }
-
-        const dur = Math.max(15, Math.round(text.length * 0.15));
-        segments.push({
-          id: 't-' + idCounter++,
-          speaker,
-          startTime: timeOffset,
-          endTime: timeOffset + dur,
-          text
-        });
-        timeOffset += dur;
-      }
-    }
-
-    const fullText = segments.map(s => `${s.speaker}: ${s.text}`).join('\n') || raw.trim();
-    return { segments, fullText };
-  };
-
   const handleStartProcessing = async () => {
     if (!title.trim()) {
       setProcessingError(uiLanguage === 'en' ? 'Please enter a title for the call.' : 'Bitte gib einen Titel für den Call ein.');
       return;
     }
-
     if (!consentChecked) {
-      setProcessingError(
-        uiLanguage === 'en'
-          ? 'Confirm that all participants were informed before starting.'
-          : 'Bitte bestätige die Einwilligung aller Teilnehmer, bevor du startest.'
-      );
+      setProcessingError(t.consentBeforeMic);
       return;
     }
 
+    let stoppedBlob: Blob | null = null;
     if (activeTab === 'record' && isRecording) {
-      stopLiveRecording();
+      stoppedBlob = await stopLiveRecording();
     }
 
     const participantsList = compactParticipants(participants);
@@ -379,9 +322,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
     let audioSource: Blob | File | null = null;
     let audioMime = '';
-    let realAudioUrl: string | undefined;
     let realDuration = 0;
-    let parsedTranscript: TranscriptSegment[] | undefined;
+    let parsedTranscript: ReturnType<typeof parseTranscriptContent>['segments'] | undefined;
     let transcriptText: string | undefined;
 
     if (activeTab === 'upload') {
@@ -391,12 +333,16 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         );
         return;
       }
+      if (uploadedFile.size > MAX_INLINE_BYTES) {
+        setProcessingError(tc.uploadMaxSize);
+        return;
+      }
       audioSource = uploadedFile;
       audioMime = uploadedFile.type || 'audio/mpeg';
-      realAudioUrl = fileAudioUrl || undefined;
       realDuration = fileDurationSec > 0 ? fileDurationSec : 0;
     } else if (activeTab === 'record') {
-      if (!recordedAudioBlob && !recordedTranscriptInput.trim() && !liveTranscript.trim()) {
+      const blob = stoppedBlob || recordedAudioBlob;
+      if (!blob && !recordedTranscriptInput.trim() && !liveTranscript.trim()) {
         setProcessingError(
           uiLanguage === 'en'
             ? 'Record audio or capture live speech before analyzing.'
@@ -404,9 +350,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         );
         return;
       }
-      audioSource = recordedAudioBlob;
-      audioMime = recordedAudioBlob?.type || 'audio/webm';
-      realAudioUrl = recordedAudioUrl || undefined;
+      audioSource = blob;
+      audioMime = blob?.type || 'audio/webm';
       realDuration = Math.max(recordSeconds, 1);
       transcriptText = recordedTranscriptInput.trim() || liveTranscript.trim() || undefined;
     } else {
@@ -433,16 +378,14 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     );
 
     try {
-      const audioPart = audioSource
-        ? await fileToInlinePart(audioSource, audioMime)
-        : undefined;
-
+      const audioPart = audioSource ? await fileToInlinePart(audioSource, audioMime) : undefined;
       setProgressStage(
         uiLanguage === 'en'
           ? 'Gemini is transcribing and summarizing…'
           : 'Gemini transkribiert und fasst zusammen…'
       );
 
+      const focus = templateToFocus(template);
       const result = await analyzeCallWithGemini({
         apiKey: settings?.geminiApiKey || '',
         model: settings?.geminiModel,
@@ -453,13 +396,12 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         audio: audioPart,
         transcriptText,
         privateNotes,
-        skipTranscript: Boolean(parsedTranscript && parsedTranscript.length > 0)
+        skipTranscript: Boolean(parsedTranscript && parsedTranscript.length > 0),
+        focus
       });
 
       const finalTranscript =
-        parsedTranscript && parsedTranscript.length > 0
-          ? parsedTranscript
-          : result.transcript;
+        parsedTranscript && parsedTranscript.length > 0 ? parsedTranscript : result.transcript;
 
       if (finalTranscript.length === 0 && !result.summary.executiveSummary) {
         throw new GeminiError(
@@ -473,31 +415,48 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         ? Math.max(...finalTranscript.map(seg => seg.endTime || 0))
         : 0;
 
+      const callId = 'call-' + Date.now();
+      let audioKey: string | undefined;
+      if (audioSource && !autoDeleteAudio) {
+        audioKey = `call-${callId}`;
+        try {
+          await saveAudioBlob(audioKey, audioSource);
+        } catch {
+          audioKey = undefined;
+        }
+      }
+
+      const duration = realDuration || durationFromTranscript || 1;
       const generatedCall: CallRecord = {
-        id: 'call-' + Date.now(),
+        id: callId,
         title: title.trim(),
         date: callDate,
-        duration: realDuration || durationFromTranscript || 1,
-        audioDurationFormatted: formatTime(realDuration || durationFromTranscript || 1),
-        audioUrl: settings?.autoDeleteAudio ? undefined : realAudioUrl,
+        duration,
+        audioDurationFormatted: formatClock(duration),
+        audioKey,
         participants: participantsList,
         language,
         status: 'ready',
         summary: result.summary,
         actionItems: result.actionItems,
         transcript: finalTranscript,
-        notes: privateNotes.trim() || undefined
+        notes: privateNotes.trim() || undefined,
+        template,
+        summaryFocus: focus
       };
 
       setIsProcessing(false);
       onCallCreated(generatedCall);
       onClose();
     } catch (err) {
-      const message = err instanceof GeminiError
-        ? err.message
-        : err instanceof Error
+      const message =
+        err instanceof GeminiError
           ? err.message
-          : (uiLanguage === 'en' ? 'The Gemini request failed.' : 'Die Gemini-Anfrage ist fehlgeschlagen.');
+          : err instanceof Error
+            ? err.message
+            : uiLanguage === 'en'
+              ? 'The Gemini request failed.'
+              : 'Die Gemini-Anfrage ist fehlgeschlagen.';
       setProcessingError(message);
       setIsProcessing(false);
     }
@@ -509,8 +468,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   };
 
   const stopAndRestore = () => {
-    stopLiveRecording();
-    onRequestOpen?.();
+    void stopLiveRecording().then(() => onRequestOpen?.());
   };
 
   if (!isOpen) {
@@ -520,19 +478,27 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         <span className="rec-pulse" />
         <div className="recording-dock-copy">
           <strong>
-            {uiLanguage === 'en' ? 'Recording in background' : 'Aufnahme im Hintergrund'}
+            {isPaused
+              ? (uiLanguage === 'en' ? 'Paused' : 'Pausiert')
+              : uiLanguage === 'en'
+                ? 'Recording in background'
+                : 'Aufnahme im Hintergrund'}
           </strong>
           <span>
-            {formatTime(recordSeconds)}
+            {formatClock(recordSeconds)}
             {liveTranscript ? ` · ${liveTranscript.slice(-48)}` : ''}
           </span>
         </div>
-        <button className="btn-secondary" style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }} onClick={() => onRequestOpen?.()}>
+        <button className="btn-secondary" type="button" onClick={() => onRequestOpen?.()}>
           {uiLanguage === 'en' ? 'Show' : 'Anzeigen'}
+        </button>
+        <button className="btn-secondary" type="button" onClick={togglePause}>
+          {isPaused ? tc.resumeRecording : tc.pauseRecording}
         </button>
         <button
           className="btn-primary"
-          style={{ backgroundColor: 'var(--danger)', fontSize: '0.75rem', padding: '0.3rem 0.6rem' }}
+          type="button"
+          style={{ backgroundColor: 'var(--danger)', color: 'var(--on-accent, #fff)' }}
           onClick={stopAndRestore}
         >
           {uiLanguage === 'en' ? 'Stop' : 'Beenden'}
@@ -543,37 +509,36 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
   return (
     <div className="modal-overlay" onClick={isRecording ? minimizeRecording : onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
+      <div
+        className="modal-content"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-call-title"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <h2 className="modal-title">{t.title}</h2>
+            <h2 className="modal-title" id="new-call-title">
+              {t.title}
+            </h2>
             {cliReady ? (
-              <span style={{
-                fontSize: '0.65rem',
-                fontWeight: 700,
-                backgroundColor: 'var(--success-light)',
-                color: 'var(--success)',
-                border: '1px solid var(--success)',
-                padding: '0.15rem 0.45rem',
-                borderRadius: '12px'
-              }}>
-                Gemini CLI
-              </span>
+              <span className="status-chip status-chip-success">Gemini CLI</span>
             ) : (
-              <span style={{
-                fontSize: '0.65rem',
-                fontWeight: 700,
-                backgroundColor: 'var(--warning-light, #fef3c7)',
-                color: 'var(--warning, #b45309)',
-                border: '1px solid var(--warning, #f59e0b)',
-                padding: '0.15rem 0.45rem',
-                borderRadius: '12px'
-              }}>
+              <span className="status-chip status-chip-warning">
                 {uiLanguage === 'en' ? 'CLI not connected' : 'CLI nicht verbunden'}
               </span>
             )}
           </div>
-          <button className="btn-icon" onClick={isRecording ? minimizeRecording : onClose} title={isRecording ? (uiLanguage === 'en' ? 'Continue in background' : 'Im Hintergrund weiter') : undefined}>✕</button>
+          <button
+            className="btn-icon"
+            type="button"
+            onClick={isRecording ? minimizeRecording : onClose}
+            title={isRecording ? (uiLanguage === 'en' ? 'Continue in background' : 'Im Hintergrund weiter') : t.cancel}
+            aria-label={t.cancel}
+          >
+            ✕
+          </button>
         </div>
 
         {isProcessing ? (
@@ -584,15 +549,13 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
             <h3 style={{ fontSize: '1.15rem', marginBottom: '0.75rem', fontWeight: 600 }}>
               {uiLanguage === 'en' ? 'Processing Call...' : 'Call wird verarbeitet...'}
             </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              {progressStage}
-            </p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{progressStage}</p>
           </div>
         ) : (
           <div>
-            {/* Input tabs */}
             <div className="modal-source-tabs">
               <button
+                type="button"
                 className={`btn-secondary ${activeTab === 'upload' ? 'btn-primary' : ''}`}
                 onClick={() => setActiveTab('upload')}
               >
@@ -600,6 +563,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 <span>{t.tabUpload}</span>
               </button>
               <button
+                type="button"
                 className={`btn-secondary ${activeTab === 'record' ? 'btn-primary' : ''}`}
                 onClick={() => setActiveTab('record')}
               >
@@ -607,6 +571,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 <span>{t.tabRecord}</span>
               </button>
               <button
+                type="button"
                 className={`btn-secondary ${activeTab === 'transcript' ? 'btn-primary' : ''}`}
                 onClick={() => setActiveTab('transcript')}
               >
@@ -615,7 +580,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
               </button>
             </div>
 
-            {/* Hidden file inputs */}
             <input
               ref={fileInputRef}
               type="file"
@@ -631,21 +595,38 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
               onChange={handleTranscriptFileSelect}
             />
 
-            {/* Source Area */}
             {activeTab === 'upload' && (
               <div
-                className="dropzone"
+                className={`dropzone ${dragOver ? 'is-dragover' : ''}`}
                 onClick={() => fileInputRef.current?.click()}
-                style={{ cursor: 'pointer' }}
+                onDragOver={e => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={e => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file) applyFile(file);
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
               >
                 <UploadIcon size={32} style={{ color: 'var(--accent)', marginBottom: '0.5rem' }} />
                 <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>
-                  {uploadedFile ? `✓ Ausgewählt: ${uploadedFile.name}` : 'Audio- oder Videodatei auswählen'}
+                  {uploadedFile ? `✓ ${t.fileSelected} ${uploadedFile.name}` : t.dragDropText}
                 </p>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   {uploadedFile
-                    ? `${(uploadedFile.size / (1024 * 1024)).toFixed(1)} MB • Dauer: ~${formatTime(fileDurationSec)} • Klicke zum Ändern`
-                    : 'Klicke hier, um deine echte Aufnahme hochzuladen (MP3, M4A, WAV, MP4, WebM)'}
+                    ? `${(uploadedFile.size / (1024 * 1024)).toFixed(1)} MB • ${formatClock(fileDurationSec)}`
+                    : t.dropFormats}
                 </p>
               </div>
             )}
@@ -663,13 +644,12 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                     <div style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
                       <span className="rec-pulse" />
                       <span style={{ fontWeight: 600, color: 'var(--danger)' }}>
-                        Echtes Mikrofon aktiv (Aufnahme läuft)...
+                        {isPaused ? (uiLanguage === 'en' ? 'Paused' : 'Pausiert') : t.recordingActive}
                       </span>
                     </div>
                     <div style={{ fontFamily: 'var(--font-mono)', fontSize: '2.2rem', fontWeight: 700, marginBottom: '0.75rem' }}>
-                      {formatTime(recordSeconds)}
+                      {formatClock(recordSeconds)}
                     </div>
-
                     <div className="live-note-grid">
                       <div className="live-transcript-pane">
                         <div className="live-pane-header">
@@ -705,20 +685,20 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                         />
                       </div>
                     </div>
-
                     <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                      <button
-                        className="btn-secondary"
-                        onClick={minimizeRecording}
-                      >
+                      <button type="button" className="btn-secondary" onClick={minimizeRecording}>
                         {uiLanguage === 'en' ? 'Continue in background' : 'Im Hintergrund weiter'}
                       </button>
+                      <button type="button" className="btn-secondary" onClick={togglePause}>
+                        {isPaused ? tc.resumeRecording : tc.pauseRecording}
+                      </button>
                       <button
+                        type="button"
                         className="btn-primary"
-                        style={{ backgroundColor: 'var(--danger)' }}
-                        onClick={stopLiveRecording}
+                        style={{ backgroundColor: 'var(--danger)', color: '#fff' }}
+                        onClick={() => void stopLiveRecording()}
                       >
-                        Aufnahme beenden
+                        {t.stopRecord}
                       </button>
                     </div>
                   </div>
@@ -726,71 +706,34 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                   <div>
                     <MicIcon size={36} style={{ color: 'var(--accent)', marginBottom: '0.5rem' }} />
                     <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>
-                      {recordedAudioUrl ? `Aufnahme bereit (${formatTime(recordSeconds)})` : 'Direkt über dein Mikrofon aufnehmen'}
+                      {recordedAudioUrl
+                        ? `${uiLanguage === 'en' ? 'Recording ready' : 'Aufnahme bereit'} (${formatClock(recordSeconds)})`
+                        : uiLanguage === 'en'
+                          ? 'Record with your microphone'
+                          : 'Direkt über dein Mikrofon aufnehmen'}
                     </p>
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
-                      Nimmt echtes Audio via MediaRecorder auf & transkribiert live im Browser.
+                      {t.consentBeforeMic}
                     </p>
-                    {!recordedAudioUrl && (
-                      <div className="live-thoughts-pane" style={{ marginBottom: '0.85rem', minHeight: 0, textAlign: 'left' }}>
-                        <strong>{t.liveThoughts}</strong>
-                        <textarea
-                          className="live-thoughts-input"
-                          rows={3}
-                          placeholder={t.liveThoughtsPlaceholder}
-                          value={privateNotes}
-                          onChange={e => setPrivateNotes(e.target.value)}
-                        />
-                      </div>
-                    )}
-
                     {recordedAudioUrl && (
                       <div style={{ marginBottom: '0.75rem' }}>
                         <audio controls src={recordedAudioUrl} style={{ height: '36px', width: '100%' }} />
-                        <div style={{ marginTop: '0.75rem', textAlign: 'left' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                              Mitschrift der Aufnahme (automatisch erfasst & bearbeitbar):
-                            </label>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                              Nur gesprochene Inhalte
-                            </span>
-                          </div>
-                          <textarea
-                            rows={2}
-                            style={{
-                              width: '100%',
-                              fontSize: '0.825rem',
-                              fontFamily: 'var(--font-mono)',
-                              padding: '0.5rem',
-                              backgroundColor: 'var(--bg-tertiary)',
-                              border: '1px solid var(--border-color)',
-                              borderRadius: 'var(--radius-sm)'
-                            }}
-                            placeholder="Transkript der Aufnahme (z. B. 'Test Test Test')..."
-                            value={recordedTranscriptInput}
-                            onChange={e => setRecordedTranscriptInput(e.target.value)}
-                          />
-                          <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', margin: '0.75rem 0 0.25rem' }}>
-                            {t.liveThoughts}
-                          </label>
-                          <textarea
-                            rows={3}
-                            className="live-thoughts-input"
-                            placeholder={t.liveThoughtsPlaceholder}
-                            value={privateNotes}
-                            onChange={e => setPrivateNotes(e.target.value)}
-                          />
-                        </div>
+                        <textarea
+                          rows={2}
+                          style={{ width: '100%', marginTop: '0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.825rem' }}
+                          value={recordedTranscriptInput}
+                          onChange={e => setRecordedTranscriptInput(e.target.value)}
+                        />
                       </div>
                     )}
-
                     <button
+                      type="button"
                       className="btn-primary"
-                      onClick={startLiveRecording}
+                      onClick={() => void startLiveRecording()}
+                      disabled={!consentChecked}
                     >
                       <MicIcon size={16} />
-                      <span>{recordedAudioUrl ? 'Neu aufnehmen' : 'Mikrofon-Aufnahme starten'}</span>
+                      <span>{recordedAudioUrl ? (uiLanguage === 'en' ? 'Record again' : 'Neu aufnehmen') : t.startRecord}</span>
                     </button>
                   </div>
                 )}
@@ -800,46 +743,46 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
             {activeTab === 'transcript' && (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-                    Transkript-Inhalt (Einfügen oder Datei hochladen)
-                  </label>
+                  <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>{t.pasteTranscript}</label>
                   <button
                     type="button"
                     className="btn-secondary"
                     style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
                     onClick={() => transcriptInputRef.current?.click()}
                   >
-                    VTT / SRT / TXT Datei laden
+                    VTT / SRT / TXT
                   </button>
                 </div>
                 <textarea
                   rows={4}
-                  placeholder="Füge hier dein Transkript aus Zoom, Teams oder Google Meet ein (z.B. VTT, SRT oder Text mit Sprechern)..."
+                  placeholder={t.pasteTranscript}
                   style={{ width: '100%', marginBottom: '0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
                   value={pastedTranscript}
                   onChange={e => {
                     setPastedTranscript(e.target.value);
-                    const parsed = parseTranscriptContent(e.target.value, firstParticipantName(participants, 'Sprecher 1'));
+                    const parsed = parseTranscriptContent(
+                      e.target.value,
+                      firstParticipantName(participants, 'Sprecher 1')
+                    );
                     setTranscriptSegmentsCount(parsed.segments.length);
                   }}
                 />
                 {pastedTranscript.trim() && (
                   <span style={{ fontSize: '0.75rem', color: 'var(--success)' }}>
-                    ✓ {transcriptSegmentsCount || 1} Abschnitte erkannt • {pastedTranscript.split(/\s+/).length} Wörter
+                    ✓ {transcriptSegmentsCount || 1}
                   </span>
                 )}
               </div>
             )}
 
-            {/* Metadata Fields */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '1rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                  Titel des Meetings *
+                  {t.fieldTitle} *
                 </label>
                 <input
                   type="text"
-                  placeholder="z.B. Marketing Strategy Sync, Sprint Review..."
+                  placeholder={t.titlePlaceholder}
                   style={{ width: '100%' }}
                   value={title}
                   onChange={e => setTitle(e.target.value)}
@@ -850,11 +793,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
                   {t.fieldParticipants}
                 </label>
-                <ParticipantEditor
-                  value={participants}
-                  onChange={setParticipants}
-                  uiLanguage={uiLanguage}
-                />
+                <ParticipantEditor value={participants} onChange={setParticipants} uiLanguage={uiLanguage} />
               </div>
 
               <div>
@@ -871,21 +810,60 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 </select>
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                  {t.fieldTemplate}
+                </label>
+                <select
+                  style={{ width: '100%' }}
+                  value={template}
+                  onChange={e => {
+                    const next = e.target.value as MeetingTemplate;
+                    setTemplate(next);
+                    onUpdateSettings?.({ meetingTemplate: next });
+                  }}
+                >
+                  <option value="standard">{t.templateStandard}</option>
+                  <option value="sales">{t.templateSales}</option>
+                  <option value="workshop">{t.templateWorkshop}</option>
+                  <option value="one_on_one">{t.templateOneOnOne}</option>
+                </select>
+              </div>
+
+              <label className="consent-row">
                 <input
                   type="checkbox"
                   checked={consentChecked}
                   onChange={e => setConsentChecked(e.target.checked)}
+                />
+                <span>{t.gdprText}</span>
+              </label>
+
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={autoDeleteAudio}
+                  onChange={e => {
+                    setAutoDeleteAudio(e.target.checked);
+                    onUpdateSettings?.({ autoDeleteAudio: e.target.checked });
+                  }}
                   style={{ marginTop: '0.15rem' }}
                 />
-                <span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{t.gdprLabel}</strong>
-                  {t.gdprText}
-                </span>
+                <span>{t.autoDeleteAudio}</span>
               </label>
 
               {processingError && (
-                <div style={{ color: 'var(--danger)', fontSize: '0.85rem', background: 'var(--danger-light, rgba(239,68,68,0.08))', border: '1px solid var(--danger)', borderRadius: 'var(--radius-sm)', padding: '0.6rem 0.75rem' }}>
+                <div
+                  role="alert"
+                  style={{
+                    color: 'var(--danger)',
+                    fontSize: '0.85rem',
+                    background: 'var(--danger-light)',
+                    border: '1px solid var(--danger)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '0.6rem 0.75rem'
+                  }}
+                >
                   {processingError}
                 </div>
               )}
@@ -907,12 +885,11 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                     <strong>{uiLanguage === 'en' ? 'Gemini CLI required' : 'Gemini CLI erforderlich'}</strong>
                   )}
                 </span>
-
                 <div className="modal-footer-actions">
-                  <button className="btn-secondary" onClick={onClose}>
+                  <button type="button" className="btn-secondary" onClick={onClose}>
                     {t.cancel}
                   </button>
-                  <button className="btn-primary" onClick={handleStartProcessing}>
+                  <button type="button" className="btn-primary" onClick={() => void handleStartProcessing()} disabled={!consentChecked}>
                     <SparklesIcon size={16} />
                     {t.startAnalysis}
                   </button>

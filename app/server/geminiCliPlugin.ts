@@ -10,6 +10,7 @@ import { DEFAULT_GEMINI_MODEL, GEMINI_CLI_MODELS } from '../src/data/geminiModel
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const FALLBACK_MODELS = GEMINI_CLI_MODELS.map(model => model.id);
 const MAX_BODY_BYTES = 18 * 1024 * 1024;
+const MAX_PROMPT_CHARS = 120_000;
 
 type GenerateBody = {
   prompt?: string;
@@ -32,11 +33,20 @@ export function geminiCliPlugin(): Plugin {
   };
 }
 
+function isLocalRequest(req: IncomingMessage): boolean {
+  const addr = req.socket.remoteAddress || '';
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1' || addr === '';
+}
+
 function createHandler() {
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = req.url?.split('?')[0] || '';
     if (!url.startsWith('/api/gemini')) {
       next();
+      return;
+    }
+    if (!isLocalRequest(req)) {
+      sendJson(res, 403, { error: 'Gemini CLI Bridge nur von localhost.' });
       return;
     }
 
@@ -89,6 +99,9 @@ async function runGeminiGenerate(body: GenerateBody): Promise<{ json: unknown; m
   if (!prompt) {
     throw new Error('Prompt fehlt.');
   }
+  if (prompt.length > MAX_PROMPT_CHARS) {
+    throw new Error(`Prompt zu lang (max. ${MAX_PROMPT_CHARS} Zeichen).`);
+  }
 
   const bin = resolveGeminiBin();
   if (!bin) {
@@ -140,7 +153,7 @@ function spawnGemini(bin: string, cwd: string, prompt: string, model: string): P
   return new Promise((resolve, reject) => {
     execFile(
       bin,
-      ['--skip-trust', '-m', model, '-o', 'json', '-p', prompt, '--include-directories', cwd],
+      ['-m', model, '-o', 'json', '-p', prompt, '--include-directories', cwd],
       {
         cwd,
         env: {

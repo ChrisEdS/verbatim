@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { CallRecord, AppSettings, ActionItem, AppView } from './types';
-import { firstParticipantName, formatParticipantList, normalizeParticipants } from './services/participants';
+import { normalizeParticipants } from './services/participants';
 import { applyTodoPatch, normalizeCallTodos } from './services/todos';
+import { purgeCallAudio, sanitizeCallForStorage } from './services/calls';
 import { initialCalls } from './data/mockData';
-import { UiLanguage } from './data/translations';
+import { translations, UiLanguage } from './data/translations';
+import {
+  loadJson,
+  loadRecordingConsent,
+  saveJson,
+  saveRecordingConsent,
+  StorageQuotaError
+} from './services/storage';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { CallDetail } from './components/CallDetail';
@@ -23,12 +31,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: 'gemini-cli',
   geminiApiKey: '',
   geminiModel: 'gemini-3.1-flash-lite',
-  openaiApiKey: '',
-  anthropicApiKey: '',
-  whisperApiKey: '',
   defaultLanguage: 'de',
   uiLanguage: 'de',
-  defaultExportFormat: 'markdown'
+  defaultExportFormat: 'markdown',
+  autoDeleteAudio: false
 };
 
 export const App: React.FC = () => {
@@ -54,75 +60,70 @@ export const App: React.FC = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  const [calls, setCalls] = useState<CallRecord[]>(() => {
-    const saved = localStorage.getItem('call_summarizer_calls');
-    if (saved) {
-      try {
-        const parsed: CallRecord[] = JSON.parse(saved);
-        return parsed.map(c => {
-          c = normalizeCallTodos({ ...c, participants: normalizeParticipants(c.participants) });
-          const isTest =
-            c.title.toLowerCase().trim() === 'test' ||
-            (c.summary?.executiveSummary && c.summary.executiveSummary.includes('operativen Meilensteine')) ||
-            (c.transcript && c.transcript.some(t => t.text.toLowerCase().includes('test test test')));
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [recordingConsent, setRecordingConsent] = useState(loadRecordingConsent);
 
-          if (isTest && c.summary?.executiveSummary && (c.summary.executiveSummary.includes('operativen Meilensteine') || c.summary.executiveSummary.includes('Kernaufgaben zugewiesen') || c.actionItems?.some(a => a.task.includes('Ressourcenplanung')))) {
-            return {
-              ...c,
-              summary: {
-                executiveSummary: 'In diesem Call wurde lediglich ein kurzer Audio- und Verbindungstest („Test Test Test“) durchgeführt. Es wurden keine weiteren Themen, Beschlüsse oder Aufgaben besprochen.',
-                technicalSummary: `[SALESFORCE TECH SUMMARY]\n📌 Call: ${c.title} | ${c.date}\n👥 Teilnehmer: ${formatParticipantList(c.participants)}\n\n⚙️ KERNAUSSAGEN:\n• Im Call wurde lediglich ein kurzer Audiotest („Test Test Test“) durchgeführt. Keine fachlichen Themen oder Meilensteine besprochen.\n\n🎯 BESCHLÜSSE:\n• Keine Beschlüsse im Call gefasst.\n\n⚠️ OFFENE PUNKTE:\n• Keine Blocker oder offenen Punkte.\n\n✅ NÄCHSTE SCHRITTE / ACTION ITEMS:\n• Keine Aufgaben oder nächsten Schritte definiert.`,
-                keyTopics: ['Audiotest / Verbindungstest'],
-                decisions: ['Keine Beschlüsse im Call gefasst.'],
-                openQuestions: ['Keine offenen Fragen besprochen.'],
-                nextSteps: ['Keine weiteren Schritte vereinbart.']
-              },
-              actionItems: [],
-              transcript: [
-                {
-                  id: 't-1',
-                  speaker: firstParticipantName(c.participants, 'Maximilian Koch'),
-                  startTime: 0,
-                  endTime: c.duration || 15,
-                  text: 'Test Test Test'
-                }
-              ]
-            };
-          }
-          return normalizeCallTodos(c);
-        });
-      } catch (e) {
-        console.error('Failed to parse saved calls', e);
-      }
+  const [calls, setCalls] = useState<CallRecord[]>(() => {
+    const saved = loadJson<CallRecord[] | null>('call_summarizer_calls', null);
+    if (saved?.length) {
+      return saved.map(c =>
+        normalizeCallTodos(
+          sanitizeCallForStorage({
+            ...c,
+            participants: normalizeParticipants(c.participants)
+          })
+        )
+      );
     }
-    return initialCalls.map(normalizeCallTodos);
+    return initialCalls.map(c => normalizeCallTodos({ ...c, isSample: true }));
   });
 
   useEffect(() => {
-    localStorage.setItem('call_summarizer_calls', JSON.stringify(calls));
-  }, [calls]);
+    try {
+      saveJson(
+        'call_summarizer_calls',
+        calls.map(sanitizeCallForStorage)
+      );
+      setStorageError(null);
+    } catch (err) {
+      const msg =
+        err instanceof StorageQuotaError
+          ? translations[uiLanguage].common.storageFull
+          : translations[uiLanguage].common.storageSaveFailed;
+      setStorageError(msg);
+    }
+  }, [calls, uiLanguage]);
 
   const [settings, setSettings] = useState<AppSettings>(() => {
-    const saved = localStorage.getItem('call_summarizer_settings');
+    const saved = loadJson<Partial<AppSettings> | null>('call_summarizer_settings', null);
     if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse settings', e);
-      }
+      return { ...DEFAULT_SETTINGS, ...saved, aiProvider: 'gemini-cli' };
     }
     return DEFAULT_SETTINGS;
   });
 
   const handleSaveSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
-    localStorage.setItem('call_summarizer_settings', JSON.stringify(newSettings));
+    try {
+      saveJson('call_summarizer_settings', newSettings);
+    } catch {
+      setStorageError(translations[uiLanguage].common.storageFull);
+    }
+  };
+
+  const grantRecordingConsent = (value: boolean) => {
+    setRecordingConsent(value);
+    saveRecordingConsent(value);
   };
 
   const handleResetData = () => {
-    const reset = initialCalls.map(normalizeCallTodos);
+    const reset = initialCalls.map(c => normalizeCallTodos({ ...c, isSample: true }));
     setCalls(reset);
-    localStorage.setItem('call_summarizer_calls', JSON.stringify(reset));
+    try {
+      saveJson('call_summarizer_calls', reset.map(sanitizeCallForStorage));
+    } catch {
+      setStorageError(translations[uiLanguage].common.storageFull);
+    }
   };
 
   const [currentView, setCurrentView] = useState<AppView>('home');
@@ -130,6 +131,34 @@ export const App: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    const api = window.desktop;
+    api?.onNav?.(view => {
+      if (view === 'settings') {
+        setSelectedCallId(null);
+        setCurrentView('settings');
+      }
+      if (view === 'dashboard') {
+        setSelectedCallId(null);
+        setCurrentView('dashboard');
+      }
+      if (view === 'todos') {
+        setSelectedCallId(null);
+        setCurrentView('todos');
+      }
+    });
+    api?.onAction?.(action => {
+      if (action === 'new-call') setIsModalOpen(true);
+      if (action === 'shortcuts') {
+        window.alert(translations[uiLanguage].settings.shortcutsHelp);
+      }
+      if (action === 'gdpr' || action === 'google-cli' || action === 'settings') {
+        setSelectedCallId(null);
+        setCurrentView('settings');
+      }
+    });
+  }, [uiLanguage]);
 
   const selectedCall = calls.find(c => c.id === selectedCallId);
 
@@ -150,7 +179,9 @@ export const App: React.FC = () => {
 
   const handleDeleteCall = (callId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (confirm('Möchtest du diesen Call wirklich löschen?')) {
+    if (confirm(translations[uiLanguage].dashboard.deleteConfirm)) {
+      const found = calls.find(c => c.id === callId);
+      if (found) void purgeCallAudio(found);
       setCalls(calls.filter(c => c.id !== callId));
       if (selectedCallId === callId) {
         setSelectedCallId(null);
@@ -218,7 +249,14 @@ export const App: React.FC = () => {
 
     switch (currentView) {
       case 'home':
-        return <DictationHome uiLanguage={uiLanguage} userName={userName} />;
+        return (
+          <DictationHome
+            uiLanguage={uiLanguage}
+            userName={userName}
+            recordingConsent={recordingConsent}
+            onRecordingConsentChange={grantRecordingConsent}
+          />
+        );
       case 'todos':
         return (
           <AllTodosView
@@ -263,8 +301,20 @@ export const App: React.FC = () => {
   };
 
   return (
-    <DictationProvider settings={settings} uiLanguage={uiLanguage}>
+    <DictationProvider
+      settings={settings}
+      uiLanguage={uiLanguage}
+      recordingConsent={recordingConsent}
+    >
       <div className="app-layout">
+        {storageError && (
+          <div className="app-storage-error" role="alert">
+            {storageError}
+            <button type="button" className="btn-icon" onClick={() => setStorageError(null)} aria-label={translations[uiLanguage].common.dismiss}>
+              ✕
+            </button>
+          </div>
+        )}
         <Sidebar
           currentView={currentView}
           setCurrentView={(view) => {
@@ -294,6 +344,8 @@ export const App: React.FC = () => {
           onUpdateSettings={patch => handleSaveSettings({ ...settings, ...patch })}
           settings={settings}
           uiLanguage={uiLanguage}
+          recordingConsent={recordingConsent}
+          onRecordingConsentChange={grantRecordingConsent}
         />
 
         <NewNoteModal

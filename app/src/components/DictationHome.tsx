@@ -16,10 +16,18 @@ import {
 interface DictationHomeProps {
   uiLanguage: UiLanguage;
   userName?: string;
+  recordingConsent?: boolean;
+  onRecordingConsentChange?: (value: boolean) => void;
 }
 
-export const DictationHome: React.FC<DictationHomeProps> = ({ uiLanguage, userName }) => {
+export const DictationHome: React.FC<DictationHomeProps> = ({
+  uiLanguage,
+  userName,
+  recordingConsent = false,
+  onRecordingConsentChange
+}) => {
   const t = translations[uiLanguage].dictation;
+  const tc = translations[uiLanguage].common;
   const {
     dictations,
     scratchNotes,
@@ -31,7 +39,8 @@ export const DictationHome: React.FC<DictationHomeProps> = ({ uiLanguage, userNa
     startRecording,
     stopRecording,
     removeDictation,
-    undoDictation
+    undoDictation,
+    micError
   } = useDictation();
   const [tab, setTab] = useState<'today' | 'past'>('today');
   const [query, setQuery] = useState('');
@@ -85,6 +94,23 @@ export const DictationHome: React.FC<DictationHomeProps> = ({ uiLanguage, userNa
       <div className="hub-main">
         <h1 className="hub-greeting">{greeting}</h1>
 
+        {micError && (
+          <p className="hub-mic-error" role="alert">
+            {micError}
+          </p>
+        )}
+
+        <label className="consent-row">
+          <input
+            type="checkbox"
+            checked={recordingConsent}
+            onChange={e => onRecordingConsentChange?.(e.target.checked)}
+          />
+          <span>
+            {tc.recordingConsentHint} {tc.googleTransferNotice}
+          </span>
+        </label>
+
         <div className="hub-card hub-toolbar">
           <div className="segmented">
             <button className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}>
@@ -98,6 +124,7 @@ export const DictationHome: React.FC<DictationHomeProps> = ({ uiLanguage, userNa
             className={`hub-start ${isRecording ? 'recording' : ''}`}
             onClick={() => (isRecording ? stopRecording() : startRecording('history'))}
             title={t.holdFn}
+            disabled={!isRecording && !recordingConsent}
           >
             <MicIcon size={14} />
             {isRecording ? t.stop : t.start}

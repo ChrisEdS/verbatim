@@ -13,6 +13,7 @@ export const initialCalls: CallRecord[] = [
     ],
     language: 'de',
     status: 'ready',
+    isSample: true,
     audioDurationFormatted: '03:04',
     summary: {
       executiveSummary: 'In diesem Planungs-Call wurden die Prioritäten für den anstehenden Q1 Release 2027 festgelegt. Maximilian übernimmt die Fertigstellung der Whisper-Transkriptionspipeline bis Freitag. Anna finalisiert das neue Dark-Mode Designsystem bis zum 18. Dezember. Das Team einigte sich einstimmig auf einen Soft-Launch am 10. Januar 2027 mit ausgewählten Pilotkunden.',
@@ -136,6 +137,7 @@ export const initialCalls: CallRecord[] = [
     ],
     language: 'en',
     status: 'ready',
+    isSample: true,
     audioDurationFormatted: '02:25',
     summary: {
       executiveSummary: 'Acme Corp initiated their enterprise integration for CallSummarizer across 250 active licenses. Key requirements include automated webhook delivery into Notion databases and SSO via Okta. Security audit checklist was delivered with full compliance approval expected by next Monday.',

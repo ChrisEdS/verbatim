@@ -16,7 +16,7 @@ export function geminiModelOptions(current?: string) {
     label: `${model.label} · ${model.id}`
   }));
   if (!known.some(model => model.id === value)) {
-    known.unshift({ id: value, label: value });
+    known.unshift({ id: value as GeminiCliModelId, label: value });
   }
   return { value, options: known };
 }

@@ -76,9 +76,10 @@ function toMarkdown(call: CallRecord, lang: 'de' | 'en'): string {
     parts.push(call.summary.executiveSummary.trim());
     parts.push('');
   }
-  if (call.summary.keyTopics.length) {
+  const keyTopics = call.summary.keyTopics ?? [];
+  if (keyTopics.length) {
     parts.push(lang === 'de' ? '## Themen' : '## Topics');
-    call.summary.keyTopics.forEach(t => parts.push(`- ${t}`));
+    keyTopics.forEach(t => parts.push(`- ${t}`));
     parts.push('');
   }
   if (call.summary.decisions.length) {

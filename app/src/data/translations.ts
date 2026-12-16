@@ -2,6 +2,22 @@ export type UiLanguage = 'de' | 'en';
 
 export const translations = {
   de: {
+    common: {
+      storageFull: 'Speicher voll – neue Änderungen können nicht dauerhaft gespeichert werden.',
+      storageSaveFailed: 'Speichern fehlgeschlagen.',
+      dismiss: 'Schließen',
+      sampleBadge: 'Beispiel',
+      recordingConsentHint:
+        'Aufnahmen nichtöffentlicher Gespräche ohne Einwilligung können nach § 201 StGB strafbar sein.',
+      micConsentRequired: 'Bitte zuerst die Einwilligung bestätigen.',
+      micDeviceLost: 'Mikrofon getrennt – Aufnahme beendet.',
+      recordingLeaveWarning: 'Eine Aufnahme läuft noch. Wirklich die Seite verlassen?',
+      pauseRecording: 'Pause',
+      resumeRecording: 'Fortsetzen',
+      googleTransferNotice:
+        'Audio und Transkripte werden zur Analyse an Google (Gemini CLI oder API) übermittelt.',
+      uploadMaxSize: 'Maximum 15 MB pro Datei für die Browser-Analyse.',
+    },
     navbar: {
       brandSubtitle: 'Produktion',
       home: 'Home',
@@ -94,7 +110,13 @@ export const translations = {
       openTodos: 'Offene Action Items',
       savedTime: 'Gesparte Meeting-Zeit',
       minutes: 'Min',
-      searchPlaceholder: 'Calls, Teilnehmer oder Themen durchsuchen...',
+      searchPlaceholder: 'Calls, Teilnehmer oder Themen durchsuchen…',
+      metricTotalCalls: 'Erfasste Calls gesamt',
+      metricTotalDuration: 'Gesamte Call-Dauer',
+      metricOpenTodos: 'Offene Action Items',
+      filterAllStatus: 'Alle Status',
+      filterOpenTodos: 'Offene To-Dos',
+      filterDoneTodos: 'Erledigt',
       filterAllLanguages: 'Alle Sprachen (DE/EN)',
       filterGermanOnly: 'Nur Deutsch',
       filterEnglishOnly: 'Nur Englisch',
@@ -231,6 +253,11 @@ export const translations = {
       formatMarkdown: 'Markdown (.md)',
       formatEmail: 'E-Mail Text',
       formatPdf: 'PDF Druckansicht',
+      formatCalendar: 'Kalender (.ics)',
+      autoDeleteAudio: 'Audio nach der Transkription automatisch löschen (Datensparsamkeit)',
+      privacyNote:
+        'Calls liegen unverschlüsselt in localStorage, Audio in IndexedDB. Analyse-Daten (Audio/Transkript) gehen an Google Gemini. API-Schlüssel bleiben lokal, sind aber nicht verschlüsselt.',
+      shortcutsHelp: '⌘N neuer Call · ⌘D Dashboard · ⌘T To-Dos · ⌘K Suche · ⌘P drucken',
       saveSettings: 'Einstellungen speichern',
       savedSuccess: '✓ Einstellungen erfolgreich gespeichert!',
       resetData: 'Beispieldaten wiederherstellen',
@@ -259,13 +286,15 @@ export const translations = {
       templateSales: 'Kundentermin & Sales Sync (Kundenbedürfnisse & Salesforce Summary)',
       templateWorkshop: 'Technischer Workshop / Architecture (Architektur, Stack, Deadlines)',
       templateOneOnOne: 'Internes Team-Meeting / 1:1 (Feedback, Blocker, Prioritäten)',
-      gdprLabel: 'DSGVO-Einwilligung: ',
-      gdprText: 'Ich bestätige, dass alle Teilnehmer über die Aufnahme und Transkription informiert wurden und eingewilligt haben.*',
+      gdprText:
+        'Ich bestätige die Einwilligung aller Teilnehmer. Ohne Einwilligung kann die Aufnahme strafbar sein (§ 201 StGB). Audio/Transkript geht an Google (Gemini).',
       autoDeleteAudio: 'Audio nach der Transkription automatisch löschen (Datensparsamkeit)',
       cancel: 'Abbrechen',
       startAnalysis: 'Transkription & KI-Analyse starten',
       dragDropText: 'Ziehe eine Audio- oder Videodatei hierher oder klicke zum Durchsuchen',
-      dropFormats: 'Unterstützt MP3, M4A, WAV, WebM, MP4 (bis 250 MB)',
+      dropFormats: 'Unterstützt MP3, M4A, WAV, WebM, MP4 (bis 15 MB)',
+      consentBeforeMic:
+        'Ohne Einwilligung startet keine Mikrofon-Aufnahme (DSGVO / § 201 StGB).',
       fileSelected: 'Ausgewählte Datei:',
       startRecord: 'Aufnahme starten',
       stopRecord: 'Aufnahme stoppen',
@@ -278,6 +307,22 @@ export const translations = {
     }
   },
   en: {
+    common: {
+      storageFull: 'Storage full – changes cannot be saved persistently.',
+      storageSaveFailed: 'Failed to save locally.',
+      dismiss: 'Dismiss',
+      sampleBadge: 'Sample',
+      recordingConsentHint:
+        'Recording non-public conversations without consent may be illegal.',
+      micConsentRequired: 'Confirm consent before recording.',
+      micDeviceLost: 'Microphone disconnected – recording stopped.',
+      recordingLeaveWarning: 'A recording is still in progress. Leave this page?',
+      pauseRecording: 'Pause',
+      resumeRecording: 'Resume',
+      googleTransferNotice:
+        'Audio and transcripts are sent to Google (Gemini CLI or API) for analysis.',
+      uploadMaxSize: 'Maximum 15 MB per file for in-browser analysis.',
+    },
     navbar: {
       brandSubtitle: 'Production',
       home: 'Home',
@@ -370,7 +415,13 @@ export const translations = {
       openTodos: 'Open Action Items',
       savedTime: 'Saved Meeting Time',
       minutes: 'min',
-      searchPlaceholder: 'Search calls, participants, or topics...',
+      searchPlaceholder: 'Search calls, participants, or topics…',
+      metricTotalCalls: 'Recorded calls',
+      metricTotalDuration: 'Total call duration',
+      metricOpenTodos: 'Open action items',
+      filterAllStatus: 'All statuses',
+      filterOpenTodos: 'Open to-dos',
+      filterDoneTodos: 'Done',
       filterAllLanguages: 'All Languages (DE/EN)',
       filterGermanOnly: 'German Only',
       filterEnglishOnly: 'English Only',
@@ -507,6 +558,11 @@ export const translations = {
       formatMarkdown: 'Markdown (.md)',
       formatEmail: 'Email Draft',
       formatPdf: 'PDF Print View',
+      formatCalendar: 'Calendar (.ics)',
+      autoDeleteAudio: 'Automatically delete audio after transcription (data minimization)',
+      privacyNote:
+        'Calls are stored unencrypted in localStorage, audio in IndexedDB. Analysis data (audio/transcript) is sent to Google Gemini. API keys stay local but are not encrypted.',
+      shortcutsHelp: '⌘N new call · ⌘D dashboard · ⌘T to-dos · ⌘K search · ⌘P print',
       saveSettings: 'Save Settings',
       savedSuccess: '✓ Settings saved successfully!',
       resetData: 'Restore Sample Data',
@@ -535,13 +591,15 @@ export const translations = {
       templateSales: 'Client Meeting & Sales Sync (Client Needs & Salesforce Summary)',
       templateWorkshop: 'Technical Workshop / Architecture (Stack, Architecture, Deadlines)',
       templateOneOnOne: 'Internal Team Meeting / 1:1 (Feedback, Blockers, Priorities)',
-      gdprLabel: 'GDPR Consent: ',
-      gdprText: 'I confirm that all participants have been informed about the recording and transcription and gave their consent.*',
+      gdprText:
+        'I confirm all participants consented. Recording without consent may be a criminal offence (§ 201 StGB). Audio/transcript is sent to Google (Gemini).',
       autoDeleteAudio: 'Automatically delete audio after transcription (data minimization)',
       cancel: 'Cancel',
       startAnalysis: 'Start Transcription & AI Analysis',
       dragDropText: 'Drag and drop an audio or video file here or click to browse',
-      dropFormats: 'Supports MP3, M4A, WAV, WebM, MP4 (up to 250 MB)',
+      dropFormats: 'Supports MP3, M4A, WAV, WebM, MP4 (up to 15 MB)',
+      consentBeforeMic:
+        'Microphone capture stays disabled until consent is confirmed (GDPR / local law).',
       fileSelected: 'Selected file:',
       startRecord: 'Start Recording',
       stopRecord: 'Stop Recording',

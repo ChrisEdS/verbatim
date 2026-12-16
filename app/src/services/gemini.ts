@@ -14,7 +14,7 @@ const SUMMARY_FOCUS_INSTRUCTIONS: Record<SummaryFocus, string> = {
 };
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
-const MAX_INLINE_BYTES = 15 * 1024 * 1024;
+export const MAX_INLINE_BYTES = 15 * 1024 * 1024;
 
 export interface GeminiCliStatus {
   available: boolean;
@@ -309,7 +309,7 @@ async function generateJsonWithApiKey(
   audio?: { mimeType: string; base64: string }
 ): Promise<GeminiStructuredOutput> {
   const modelId = (model || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
   const parts: Array<Record<string, unknown>> = [];
   if (audio) {
     parts.push({
@@ -323,7 +323,10 @@ async function generateJsonWithApiKey(
 
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
+    },
     body: JSON.stringify({
       contents: [{ role: 'user', parts }],
       generationConfig: {

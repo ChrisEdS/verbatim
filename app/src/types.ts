@@ -62,6 +62,8 @@ export interface CallRecord {
   notes?: string;
   audioDurationFormatted?: string;
   audioUrl?: string;
+  audioKey?: string;
+  isSample?: boolean;
   template?: MeetingTemplate;
   summaryFocus?: SummaryFocus;
   trelloBoardUrl?: string;
@@ -130,12 +132,9 @@ export interface ScratchNote {
 }
 
 export interface AppSettings {
-  aiProvider: 'gemini-cli' | 'openai' | 'anthropic';
+  aiProvider: 'gemini-cli';
   geminiApiKey: string;
   geminiModel?: string;
-  openaiApiKey: string;
-  anthropicApiKey: string;
-  whisperApiKey: string;
   defaultLanguage: 'de' | 'en';
   uiLanguage?: UiLanguage;
   defaultExportFormat: 'markdown' | 'pdf' | 'email' | 'calendar';

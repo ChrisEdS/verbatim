@@ -1,8 +1,11 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { AppSettings, CallRecord, ActionItem, SummaryData, SummaryFocus } from '../types';
 import { UiLanguage, translations } from '../data/translations';
 import { analyzeCallWithGemini, GeminiError, translateCallWithGemini } from '../services/gemini';
 import { buildSharedNote, MAILTO_SAFE_LENGTH, mailtoUrl } from '../services/share';
+import { downloadIcs } from '../services/ics';
+import { loadAudioBlob } from '../services/dictationAudio';
 import { createTrelloBoardForCall, hasTrelloCredentials, TrelloError } from '../services/trello';
 import { unspecifiedDueDate } from '../services/dates';
 import { firstParticipantName, formatParticipantList, participantLabels } from '../services/participants';
@@ -73,6 +76,12 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   const [trelloBusy, setTrelloBusy] = useState(false);
   const [salesforceOpen, setSalesforceOpen] = useState(false);
   const [salesforceDraft, setSalesforceDraft] = useState('');
+  const emailDialogRef = useRef<HTMLDivElement>(null);
+  const salesforceDialogRef = useRef<HTMLDivElement>(null);
+  const closeEmail = useCallback(() => setEmailOpen(false), []);
+  const closeSalesforce = useCallback(() => setSalesforceOpen(false), []);
+  useModalA11y(emailOpen, closeEmail, emailDialogRef);
+  useModalA11y(salesforceOpen, closeSalesforce, salesforceDialogRef);
 
   // New todo inputs
   const [isAddingTodo, setIsAddingTodo] = useState(false);
@@ -84,34 +93,44 @@ export const CallDetail: React.FC<CallDetailProps> = ({
 
   // Audio playback ticker / real audio element
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
+  const [resolvedAudioUrl, setResolvedAudioUrl] = useState<string | null>(null);
+  const hasPlayableAudio = Boolean(
+    (call.audioUrl && !call.audioUrl.startsWith('blob:')) || call.audioKey
+  );
 
   useEffect(() => {
-    if (call.audioUrl && audioRef.current) {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    const load = async () => {
+      if (call.audioUrl && !call.audioUrl.startsWith('blob:')) {
+        setResolvedAudioUrl(call.audioUrl);
+        return;
+      }
+      if (call.audioKey) {
+        const blob = await loadAudioBlob(call.audioKey);
+        if (!blob || cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setResolvedAudioUrl(objectUrl);
+        return;
+      }
+      setResolvedAudioUrl(null);
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [call.audioKey, call.audioUrl]);
+
+  useEffect(() => {
+    if (resolvedAudioUrl && audioRef.current) {
       if (isPlaying) {
         audioRef.current.play().catch(() => setIsPlaying(false));
       } else {
         audioRef.current.pause();
       }
     }
-  }, [isPlaying, call.audioUrl]);
-
-  useEffect(() => {
-    let timer: any = null;
-    if (isPlaying && !call.audioUrl) {
-      timer = setInterval(() => {
-        setCurrentTime(t => {
-          if (t >= call.duration) {
-            setIsPlaying(false);
-            return 0;
-          }
-          return t + 1;
-        });
-      }, 1000);
-    } else {
-      clearInterval(timer);
-    }
-    return () => clearInterval(timer);
-  }, [isPlaying, call.duration, call.audioUrl]);
+  }, [isPlaying, resolvedAudioUrl]);
 
   // Toggle todo completion
   const handleToggleTodo = (todoId: string) => {
@@ -357,7 +376,8 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     if (call.summary.technicalSummary) {
       return call.summary.technicalSummary;
     }
-    const topicsStr = call.summary.keyTopics.length > 0 ? call.summary.keyTopics.map(t => `• ${t}`).join('\n') : '• Keine spezifischen Themen';
+    const _topicsStr = call.summary.keyTopics.length > 0 ? call.summary.keyTopics.map(topic => `• ${topic}`).join('\n') : '• Keine spezifischen Themen';
+    void _topicsStr;
     const decisionsStr = call.summary.decisions.length > 0 ? call.summary.decisions.map(d => `• ${d}`).join('\n') : '• Keine Beschlüsse im Call';
     const questionsStr = call.summary.openQuestions.length > 0
       ? call.summary.openQuestions.map(q => `• ${q}`).join('\n')
@@ -465,11 +485,19 @@ ${todosStr}`;
   return (
     <div>
       {salesforceOpen && (
-        <div className="modal-overlay" onClick={() => setSalesforceOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 640 }}>
+        <div className="modal-overlay" onClick={closeSalesforce}>
+          <div
+            className="modal-content"
+            ref={salesforceDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sf-note-title"
+            onClick={e => e.stopPropagation()}
+            style={{ maxWidth: 640 }}
+          >
             <div className="modal-header">
-              <h2 className="modal-title">{t.salesforceTitle}</h2>
-              <button className="btn-icon" onClick={() => setSalesforceOpen(false)}>✕</button>
+              <h2 className="modal-title" id="sf-note-title">{t.salesforceTitle}</h2>
+              <button className="btn-icon" onClick={closeSalesforce}>✕</button>
             </div>
             <p className="sf-note-hint">{t.salesforceBodyHint}</p>
             <textarea
@@ -480,7 +508,7 @@ ${todosStr}`;
               aria-label={t.salesforceTitle}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem' }}>
-              <button className="btn-secondary" onClick={() => setSalesforceOpen(false)}>{t.cancel}</button>
+              <button className="btn-secondary" onClick={closeSalesforce}>{t.cancel}</button>
               <button className="btn-secondary" onClick={handleSaveSalesforce}>{t.salesforceSave}</button>
               <button className="btn-primary" onClick={() => void handleCopySalesforce()}>
                 <CopyIcon size={16} />
@@ -492,11 +520,19 @@ ${todosStr}`;
       )}
 
       {emailOpen && (
-        <div className="modal-overlay" onClick={() => setEmailOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 560 }}>
+        <div className="modal-overlay" onClick={closeEmail}>
+          <div
+            className="modal-content"
+            ref={emailDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="email-note-title"
+            onClick={e => e.stopPropagation()}
+            style={{ maxWidth: 560 }}
+          >
             <div className="modal-header">
-              <h2 className="modal-title">{t.emailText}</h2>
-              <button className="btn-icon" onClick={() => setEmailOpen(false)}>✕</button>
+              <h2 className="modal-title" id="email-note-title">{t.emailText}</h2>
+              <button className="btn-icon" onClick={closeEmail}>✕</button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div>
@@ -525,7 +561,7 @@ ${todosStr}`;
                 onChange={e => setEmailBody(e.target.value)}
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                <button className="btn-secondary" onClick={() => setEmailOpen(false)}>{t.cancel}</button>
+                <button className="btn-secondary" onClick={closeEmail}>{t.cancel}</button>
                 <button className="btn-primary" onClick={handleSendMailto}>{t.emailOpen}</button>
               </div>
             </div>
@@ -538,8 +574,8 @@ ${todosStr}`;
           position: 'fixed',
           top: '20px',
           right: '20px',
-          backgroundColor: 'var(--success)',
-          color: 'white',
+          backgroundColor: 'var(--success-light)',
+          color: 'var(--success)',
           padding: '0.75rem 1.25rem',
           borderRadius: 'var(--radius-sm)',
           zIndex: 9999,
@@ -561,16 +597,16 @@ ${todosStr}`;
           <div>
             <h1 className="detail-title">{call.title}</h1>
             <div className="detail-meta-bar">
-              <span>
-                <CalendarIcon size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
+              <span className="detail-meta-item">
+                <CalendarIcon size={14} />
                 {call.date}
               </span>
-              <span>
-                <ClockIcon size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
+              <span className="detail-meta-item">
+                <ClockIcon size={14} />
                 {call.audioDurationFormatted || formatSec(call.duration)}
               </span>
-              <span>
-                <UsersIcon size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
+              <span className="detail-meta-item">
+                <UsersIcon size={14} />
                 {formatParticipantList(call.participants)}
               </span>
             </div>
@@ -622,6 +658,10 @@ ${todosStr}`;
                 <button className="btn-secondary" onClick={handlePrintPDF} title={t.pdfHint}>
                   <span>{t.pdf}</span>
                 </button>
+                <button className="btn-secondary" onClick={() => downloadIcs(call)} title={t.exportCalendar}>
+                  <CalendarIcon size={16} />
+                  <span>.ics</span>
+                </button>
               </div>
             </div>
 
@@ -646,12 +686,12 @@ ${todosStr}`;
         </div>
       </div>
 
-      {(call.audioUrl || call.duration > 0) && (
+      {hasPlayableAudio && (
       <div className="audio-player-card">
-        {call.audioUrl && (
+        {resolvedAudioUrl && (
           <audio
             ref={audioRef}
-            src={call.audioUrl}
+            src={resolvedAudioUrl}
             onTimeUpdate={() => {
               if (audioRef.current) {
                 setCurrentTime(Math.floor(audioRef.current.currentTime));
@@ -664,9 +704,12 @@ ${todosStr}`;
           />
         )}
         <button
+          type="button"
           className="player-play-btn"
+          disabled={!resolvedAudioUrl}
           onClick={() => setIsPlaying(!isPlaying)}
           title={isPlaying ? 'Pause' : 'Abspielen'}
+          aria-label={isPlaying ? 'Pause' : 'Abspielen'}
         >
           {isPlaying ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
         </button>

@@ -2,13 +2,24 @@
 title CallSummarizer Desktop
 cd /d "%~dp0"
 echo ===================================================
-echo  Starte CallSummarizer Desktop...
+echo  Starte CallSummarizer (npm run dev)...
 echo ===================================================
 
-if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" (
-    start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --app="%~dp0dist\index.html"
-) else if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (
-    start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --app="%~dp0dist\index.html"
-) else (
-    start "" "%~dp0dist\index.html"
+where npm >nul 2>&1
+if errorlevel 1 (
+  echo npm nicht gefunden. Bitte Node.js installieren.
+  pause
+  exit /b 1
 )
+
+if not exist node_modules (
+  echo Installiere Abhaengigkeiten...
+  call npm install || exit /b 1
+)
+
+start "" cmd /c "npm run dev"
+timeout /t 3 >nul
+start "" "http://127.0.0.1:3000/"
+echo CallSummarizer sollte unter http://127.0.0.1:3000/ laufen.
+echo Dieses Fenster kannst du offen lassen.
+pause

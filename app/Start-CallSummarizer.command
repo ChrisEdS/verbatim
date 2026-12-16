@@ -1,59 +1,59 @@
 #!/bin/bash
-# =======================================================
-# CallSummarizer – Nativer macOS Desktop Starter
-# =======================================================
+# CallSummarizer – macOS Starter (Vite + Gemini CLI bridge)
 cd "$(dirname "$0")"
+
+PORT=3000
+URL="http://127.0.0.1:${PORT}/"
+
 echo "---------------------------------------------------"
-echo " Starte CallSummarizer..."
+echo " Starte CallSummarizer (npm run dev)…"
 echo " Ordner: $(pwd)"
+echo " Gemini CLI Bridge: ${URL}api/gemini"
 echo "---------------------------------------------------"
 
-PORT=8081
-DIST_DIR="$(pwd)/dist"
+if ! command -v npm &>/dev/null; then
+  echo "npm nicht gefunden. Bitte Node.js installieren."
+  exit 1
+fi
 
-# Prüfe, ob Server bereits auf Port 8081 antwortet
-if lsof -Pi :$PORT -sTCP:LISTEN -t >/dev/null 2>&1 ; then
-    echo "Server läuft bereits auf Port $PORT."
-    URL="http://localhost:$PORT"
-elif command -v python3 &>/dev/null; then
-    echo "Starte lokalen Web-Server auf Port $PORT..."
-    python3 -m http.server $PORT --directory "$DIST_DIR" >/dev/null 2>&1 &
-    SERVER_PID=$!
-    sleep 1
-    URL="http://localhost:$PORT"
-else
-    URL="file://$DIST_DIR/index.html"
+if [ ! -d node_modules ]; then
+  echo "Installiere Abhängigkeiten…"
+  npm install || exit 1
 fi
 
 cleanup() {
-    if [ -n "$SERVER_PID" ]; then
-        kill "$SERVER_PID" 2>/dev/null
-    fi
+  if [ -n "$DEV_PID" ]; then
+    kill "$DEV_PID" 2>/dev/null
+  fi
 }
 trap cleanup EXIT INT TERM
 
-# Öffne im Standalone Desktop-App-Fenster
+npm run dev -- --port "$PORT" --strictPort &
+DEV_PID=$!
+
+READY=0
+for i in {1..30}; do
+  if curl -sf "$URL" >/dev/null 2>&1; then
+    READY=1
+    break
+  fi
+  sleep 0.5
+done
+
+if [ "$READY" != "1" ]; then
+  echo "WARNUNG: Vite-Dev-Server auf ${URL} antwortet nicht."
+  echo "Bitte nicht auf statisches dist/ ausweichen — ohne npm run dev fehlt die Gemini-CLI-Bridge."
+fi
+
 if [ -d "/Applications/Google Chrome.app" ]; then
-    echo "Öffne CallSummarizer im Desktop-App-Fenstermodus (Chrome)..."
-    open -a "Google Chrome" --args --app="$URL"
+  open -a "Google Chrome" --args --app="$URL"
 elif [ -d "/Applications/Microsoft Edge.app" ]; then
-    echo "Öffne CallSummarizer im Desktop-App-Fenstermodus (Edge)..."
-    open -a "Microsoft Edge" --args --app="$URL"
-elif [ -d "/Applications/Brave Browser.app" ]; then
-    echo "Öffne CallSummarizer im Desktop-App-Fenstermodus (Brave)..."
-    open -a "Brave Browser" --args --app="$URL"
+  open -a "Microsoft Edge" --args --app="$URL"
 else
-    echo "Öffne CallSummarizer im Standard-Browser..."
-    open "$URL"
+  open "$URL"
 fi
 
-echo "---------------------------------------------------"
-echo "✓ CallSummarizer Desktop läuft!"
-echo "  Adresse: $URL"
-echo "  Tipp: Du kannst dieses Terminal-Fenster minimieren."
-echo "  (Schließen oder Ctrl+C beendet den Hintergrund-Server)"
-echo "---------------------------------------------------"
+echo "✓ CallSummarizer läuft auf $URL"
+echo "  Terminal offen lassen (Ctrl+C beendet den Dev-Server)."
 
-if [ -n "$SERVER_PID" ]; then
-    wait $SERVER_PID
-fi
+wait $DEV_PID

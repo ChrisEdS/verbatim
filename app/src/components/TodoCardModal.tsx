@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { ActionItem, TodoStatus, UiLanguage } from '../types';
 import { translations } from '../data/translations';
 import { DueDatePicker } from './DueDatePicker';
@@ -28,14 +29,8 @@ export const TodoCardModal: React.FC<TodoCardModalProps> = ({
   const status = todoStatus(item);
   const progress = checklistProgress(item);
   const [draftItem, setDraftItem] = useState('');
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalA11y(true, onClose, dialogRef);
 
   const addChecklistItem = () => {
     const text = draftItem.trim();
@@ -62,7 +57,13 @@ export const TodoCardModal: React.FC<TodoCardModalProps> = ({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content todo-card-modal" onClick={e => e.stopPropagation()}>
+      <div
+        className="modal-content todo-card-modal"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="modal-header">
           <input
             className="todo-card-title"

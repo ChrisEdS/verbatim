@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ActionItem, CallParticipant, CallRecord, Priority } from '../types';
 import { FileTextIcon, PlusIcon, TrashIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
 import { DueDatePicker } from './DueDatePicker';
 import { ParticipantEditor } from './ParticipantEditor';
 import { compactParticipants } from '../services/participants';
+import { useModalA11y } from '../hooks/useModalA11y';
 
 interface NewNoteModalProps {
   isOpen: boolean;
@@ -32,6 +33,8 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
   const [notes, setNotes] = useState('');
   const [todos, setTodos] = useState<DraftTodo[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalA11y(isOpen, onClose, dialogRef);
 
   if (!isOpen) return null;
 
@@ -114,11 +117,18 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={e => e.stopPropagation()}>
+      <div
+        className="modal-content"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-note-title"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <FileTextIcon size={18} />
-            <h2 className="modal-title">{de ? 'Neue Notiz' : 'New note'}</h2>
+            <h2 className="modal-title" id="new-note-title">{de ? 'Neue Notiz' : 'New note'}</h2>
           </div>
           <button className="btn-icon" onClick={onClose}>✕</button>
         </div>

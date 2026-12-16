@@ -12,7 +12,6 @@ import {
   applyLocalCleanup,
   computeStreak,
   countWords,
-  DEFAULT_DICTATION_STYLE,
   loadDictationStyle,
   loadDictations,
   loadDictionary,
@@ -27,6 +26,15 @@ import {
 } from '../services/dictation';
 import { deleteDictationAudio, saveDictationAudio } from '../services/dictationAudio';
 import { polishDictationWithGemini } from '../services/gemini';
+import {
+  createRecorder,
+  openMicStream,
+  startSpeechRecognition,
+  stopRecorderWithBlob,
+  stopTracks,
+  type SpeechHandle
+} from '../services/mediaCapture';
+import { translations } from '../data/translations';
 
 type RecordMode = 'history' | 'insert';
 
@@ -53,6 +61,7 @@ interface DictationContextValue {
   undoDictation: (id: string) => void;
   startRecording: (mode?: RecordMode) => void;
   stopRecording: () => void;
+  micError: string | null;
 }
 
 const DictationContext = createContext<DictationContextValue | null>(null);
@@ -88,7 +97,8 @@ export const DictationProvider: React.FC<{
   children: React.ReactNode;
   settings: AppSettings;
   uiLanguage: UiLanguage;
-}> = ({ children, settings, uiLanguage }) => {
+  recordingConsent: boolean;
+}> = ({ children, settings, uiLanguage, recordingConsent }) => {
   const [dictations, setDictations] = useState<Dictation[]>(() => loadDictations());
   const [dictionary, setDictionary] = useState<DictionaryEntry[]>(() => loadDictionary());
   const [snippets, setSnippets] = useState<Snippet[]>(() => loadSnippets());
@@ -97,22 +107,33 @@ export const DictationProvider: React.FC<{
   const [isRecording, setIsRecording] = useState(false);
   const [isPolishing, setIsPolishing] = useState(false);
   const [liveText, setLiveText] = useState('');
+  const [micError, setMicError] = useState<string | null>(null);
 
   const isRecordingRef = useRef(false);
   const modeRef = useRef<RecordMode>('history');
   const liveTextRef = useRef('');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
-  const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
+  const recognitionRef = useRef<SpeechHandle | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const mimeRef = useRef('audio/webm');
   const insertTargetRef = useRef<EventTarget | null>(null);
 
-  useEffect(() => saveDictations(dictations), [dictations]);
-  useEffect(() => saveDictionary(dictionary), [dictionary]);
-  useEffect(() => saveSnippets(snippets), [snippets]);
-  useEffect(() => saveDictationStyle(style), [style]);
-  useEffect(() => saveScratchNotes(scratchNotes), [scratchNotes]);
+  useEffect(() => {
+    try { saveDictations(dictations); } catch (err) { console.error(err); }
+  }, [dictations]);
+  useEffect(() => {
+    try { saveDictionary(dictionary); } catch (err) { console.error(err); }
+  }, [dictionary]);
+  useEffect(() => {
+    try { saveSnippets(snippets); } catch (err) { console.error(err); }
+  }, [snippets]);
+  useEffect(() => {
+    try { saveDictationStyle(style); } catch (err) { console.error(err); }
+  }, [style]);
+  useEffect(() => {
+    try { saveScratchNotes(scratchNotes); } catch (err) { console.error(err); }
+  }, [scratchNotes]);
 
   const persistDictation = useCallback(async (rawText: string, blob: Blob | null) => {
     const cleaned = applyLocalCleanup(rawText, {
@@ -171,10 +192,8 @@ export const DictationProvider: React.FC<{
     setIsRecording(false);
 
     const recorder = mediaRecorderRef.current;
-    const finish = () => {
-      const blob = chunksRef.current.length
-        ? new Blob(chunksRef.current, { type: mimeRef.current })
-        : null;
+
+    const finish = (blob: Blob | null) => {
       const text = liveTextRef.current.trim();
       mediaRecorderRef.current = null;
       chunksRef.current = [];
@@ -186,89 +205,51 @@ export const DictationProvider: React.FC<{
     };
 
     if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        recognitionRef.current.abort?.();
-      }
+      recognitionRef.current.stop();
       recognitionRef.current = null;
     }
 
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      mediaStreamRef.current = null;
-    }
+    stopTracks(mediaStreamRef.current);
+    mediaStreamRef.current = null;
 
     if (recorder && recorder.state !== 'inactive') {
-      recorder.onstop = finish;
-      recorder.stop();
+      void stopRecorderWithBlob(recorder, chunksRef.current, mimeRef.current).then(finish);
     } else {
-      finish();
+      finish(chunksRef.current.length ? new Blob(chunksRef.current, { type: mimeRef.current }) : null);
     }
   }, [persistDictation]);
 
   const startRecording = useCallback(async (mode: RecordMode = 'history') => {
     if (isRecordingRef.current) return;
+    const tc = translations[uiLanguage].common;
+    if (!recordingConsent) {
+      setMicError(tc.micConsentRequired);
+      return;
+    }
     modeRef.current = mode;
     insertTargetRef.current = document.activeElement;
+    setMicError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await openMicStream(() => {
+        setMicError(tc.micDeviceLost);
+        stopRecording();
+      });
       mediaStreamRef.current = stream;
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-        ? 'audio/mp4'
-        : '';
-      mimeRef.current = mimeType || 'audio/webm';
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       chunksRef.current = [];
-      recorder.ondataavailable = event => {
-        if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
-      };
-      recorder.start(250);
+      const { recorder, mimeType } = createRecorder(stream, chunk => {
+        if (chunk.size > 0) chunksRef.current.push(chunk);
+      });
+      mimeRef.current = mimeType;
       mediaRecorderRef.current = recorder;
 
-      const SpeechRecognition = (window as unknown as {
-        SpeechRecognition?: new () => {
-          continuous: boolean;
-          interimResults: boolean;
-          lang: string;
-          onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-          onerror: ((err: unknown) => void) | null;
-          start: () => void;
-          stop: () => void;
-          abort: () => void;
-        };
-        webkitSpeechRecognition?: new () => {
-          continuous: boolean;
-          interimResults: boolean;
-          lang: string;
-          onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-          onerror: ((err: unknown) => void) | null;
-          start: () => void;
-          stop: () => void;
-          abort: () => void;
-        };
-      }).SpeechRecognition || (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
-
-      if (SpeechRecognition) {
-        const recognition = new SpeechRecognition();
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.lang = uiLanguage === 'de' ? 'de-DE' : 'en-US';
-        recognition.onresult = event => {
-          let fullText = '';
-          for (let i = 0; i < event.results.length; i++) {
-            fullText += event.results[i][0].transcript + ' ';
-          }
-          const cleanText = fullText.trim();
+      recognitionRef.current = startSpeechRecognition({
+        lang: uiLanguage,
+        onResult: cleanText => {
           liveTextRef.current = cleanText;
           setLiveText(cleanText);
-        };
-        recognition.onerror = err => console.warn('SpeechRecognition error:', err);
-        recognition.start();
-        recognitionRef.current = recognition;
-      }
+        },
+        onError: err => console.warn('SpeechRecognition error:', err)
+      });
 
       isRecordingRef.current = true;
       setIsRecording(true);
@@ -276,8 +257,25 @@ export const DictationProvider: React.FC<{
       liveTextRef.current = '';
     } catch (err) {
       console.error('Microphone error:', err);
+      const message =
+        err instanceof Error
+          ? err.message
+          : uiLanguage === 'en'
+            ? 'Microphone access failed.'
+            : 'Mikrofon-Zugriff fehlgeschlagen.';
+      setMicError(message);
     }
-  }, [uiLanguage]);
+  }, [uiLanguage, recordingConsent, stopRecording]);
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = translations[uiLanguage].common.recordingLeaveWarning;
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isRecording, uiLanguage]);
 
   useEffect(() => {
     const isPtt = (event: KeyboardEvent) => {
@@ -415,7 +413,8 @@ export const DictationProvider: React.FC<{
     removeDictation,
     undoDictation,
     startRecording,
-    stopRecording
+    stopRecording,
+    micError
   };
 
   return <DictationContext.Provider value={value}>{children}</DictationContext.Provider>;
