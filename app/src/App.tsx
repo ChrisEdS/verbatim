@@ -254,7 +254,6 @@ export const App: React.FC = () => {
             uiLanguage={uiLanguage}
             userName={userName}
             recordingConsent={recordingConsent}
-            onRecordingConsentChange={grantRecordingConsent}
           />
         );
       case 'todos':

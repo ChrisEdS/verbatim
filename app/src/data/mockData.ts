@@ -18,19 +18,19 @@ export const initialCalls: CallRecord[] = [
     summary: {
       executiveSummary: 'In diesem Planungs-Call wurden die Prioritäten für den anstehenden Q1 Release 2027 festgelegt. Maximilian übernimmt die Fertigstellung der Whisper-Transkriptionspipeline bis Freitag. Anna finalisiert das neue Dark-Mode Designsystem bis zum 18. Dezember. Das Team einigte sich einstimmig auf einen Soft-Launch am 10. Januar 2027 mit ausgewählten Pilotkunden.',
       technicalSummary: `[SALESFORCE TECH SUMMARY]
-📌 Call: Sprint Planning & Release Q1 2027 (Zoom) | 15. Dez. 2026
-👥 Teilnehmer: Sarah Lindner (Lead), Maximilian Koch (Dev), Anna Weber (Design)
+Call: Sprint Planning & Release Q1 2027 (Zoom) | 15. Dez. 2026
+Teilnehmer: Sarah Lindner (Lead), Maximilian Koch (Dev), Anna Weber (Design)
 
-⚙️ ARCHITEKTUR & TECH STACK:
+ARCHITEKTUR & TECH STACK:
 • Speech-to-Text: OpenAI Whisper large-v3 als primäres Batch-Transkriptionsmodell bestätigt; Latenz- und Kostenoptimierung für lange Audio-Streams auf Kurs.
 • Client-Fallback: Lokale Browser Web Speech API wird als Offline-Ersatz integriert.
 • Design-Tokens: Figma Dark-/Light-Mode Tokens werden bis 18.12. in CSS-Variablen überführt.
 
-🎯 ENTSCHEIDUNGEN & DEADLINES:
+ENTSCHEIDUNGEN & DEADLINES:
 • Soft-Launch verbindlich am Freitag, 10. Januar 2027 mit ausgewählten Pilotkunden.
 • PR für Whisper-Pipeline inkl. Timeout-Handling bis 19.12. (M. Koch).
 
-⚠️ RISIKEN / OFFENE FRAGEN:
+RISIKEN / OFFENE FRAGEN:
 • DSGVO-Prüfung für On-Premises Audiospeicherung; Termin mit Legal-Team durch S. Lindner in Abstimmung.`,
       keyTopics: [
         'Whisper API Latenz & Kostenoptimierung für lange Audio-Streams',
@@ -142,19 +142,19 @@ export const initialCalls: CallRecord[] = [
     summary: {
       executiveSummary: 'Acme Corp initiated their enterprise integration for CallSummarizer across 250 active licenses. Key requirements include automated webhook delivery into Notion databases and SSO via Okta. Security audit checklist was delivered with full compliance approval expected by next Monday.',
       technicalSummary: `[SALESFORCE TECH SUMMARY]
-📌 Call: Customer Onboarding: Acme Corp Enterprise (Teams) | Dec 14, 2026
-👥 Participants: David Miller (CSM), Elena Rostova (CTO, Acme), Marcus Vogt (Solutions)
+Call: Customer Onboarding: Acme Corp Enterprise (Teams) | Dec 14, 2026
+Participants: David Miller (CSM), Elena Rostova (CTO, Acme), Marcus Vogt (Solutions)
 
-⚙️ ARCHITECTURE & INTEGRATION:
+ARCHITECTURE & INTEGRATION:
 • Identity & SSO: Okta SAML 2.0 integration across 250 enterprise seats. Metadata XML & test certs shared.
 • Webhooks: Automated summary delivery to Notion engineering hub using JSON schema v2 with Diarization timestamps.
 • Data Compliance: 30-day automated raw audio purge policy enforced.
 
-🎯 DECISIONS & MILESTONES:
+DECISIONS & MILESTONES:
 • Staging SAML configuration and test login verification by Dec 18 (E. Rostova).
 • Enterprise deployment scheduled for January 2027.
 
-⚠️ OPEN ITEMS:
+OPEN ITEMS:
 • Verification if custom fine-tuned acoustic vocabulary is required for proprietary terms.`,
       keyTopics: [
         'Enterprise Okta SAML 2.0 Single Sign-On setup',

@@ -17,17 +17,14 @@ interface DictationHomeProps {
   uiLanguage: UiLanguage;
   userName?: string;
   recordingConsent?: boolean;
-  onRecordingConsentChange?: (value: boolean) => void;
 }
 
 export const DictationHome: React.FC<DictationHomeProps> = ({
   uiLanguage,
   userName,
-  recordingConsent = false,
-  onRecordingConsentChange
+  recordingConsent = false
 }) => {
   const t = translations[uiLanguage].dictation;
-  const tc = translations[uiLanguage].common;
   const {
     dictations,
     scratchNotes,
@@ -100,16 +97,9 @@ export const DictationHome: React.FC<DictationHomeProps> = ({
           </p>
         )}
 
-        <label className="consent-row">
-          <input
-            type="checkbox"
-            checked={recordingConsent}
-            onChange={e => onRecordingConsentChange?.(e.target.checked)}
-          />
-          <span>
-            {tc.recordingConsentHint} {tc.googleTransferNotice}
-          </span>
-        </label>
+        {!recordingConsent && (
+          <p className="hub-consent-hint">{t.consentViaNewCall}</p>
+        )}
 
         <div className="hub-card hub-toolbar">
           <div className="segmented">

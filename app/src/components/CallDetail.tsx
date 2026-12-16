@@ -28,7 +28,6 @@ import {
   CalendarIcon,
   UsersIcon,
   SparklesIcon,
-  SalesforceIcon,
   TrashIcon,
   FileTextIcon,
   RefreshIcon,
@@ -387,19 +386,19 @@ export const CallDetail: React.FC<CallDetailProps> = ({
       : '• Keine Action Items definiert';
 
     return `[SALESFORCE TECH SUMMARY]
-📌 Call: ${call.title} | ${call.date}
-👥 Teilnehmer: ${formatParticipantList(call.participants)}
+Call: ${call.title} | ${call.date}
+Teilnehmer: ${formatParticipantList(call.participants)}
 
-⚙️ KERNAUSSAGEN:
+KERNAUSSAGEN:
 ${call.summary.executiveSummary}
 
-🎯 BESCHLÜSSE / ERKENNTNISSE:
+BESCHLÜSSE / ERKENNTNISSE:
 ${decisionsStr}
 
-⚠️ OFFENE PUNKTE / BLOCKER:
+OFFENE PUNKTE / BLOCKER:
 ${questionsStr}
 
-✅ NEXT STEPS:
+NEXT STEPS:
 ${todosStr}`;
   };
 
@@ -511,8 +510,7 @@ ${todosStr}`;
               <button className="btn-secondary" onClick={closeSalesforce}>{t.cancel}</button>
               <button className="btn-secondary" onClick={handleSaveSalesforce}>{t.salesforceSave}</button>
               <button className="btn-primary" onClick={() => void handleCopySalesforce()}>
-                <CopyIcon size={16} />
-                <span>{t.salesforceCopy}</span>
+                {t.salesforceCopy}
               </button>
             </div>
           </div>
@@ -677,8 +675,7 @@ ${todosStr}`;
                   <span>{call.trelloBoardUrl ? (uiLanguage === 'en' ? 'Open Trello' : 'Trello öffnen') : t.trelloBoard}</span>
                 </button>
                 <button className="btn-secondary" onClick={openSalesforceNote} title={t.salesforceHint}>
-                  <SalesforceIcon size={16} style={{ color: '#00a1e0' }} />
-                  <span>{t.salesforcePost}</span>
+                  {t.salesforcePost}
                 </button>
               </div>
             </div>

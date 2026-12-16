@@ -8,7 +8,7 @@ const SUMMARY_FOCUS_INSTRUCTIONS: Record<SummaryFocus, string> = {
   tech:
     'Put extra focus on technical content: architecture, stack, implementation, interfaces, technical risks, and engineering next steps. Put the extra depth in technicalSummary. Still extract real action items.',
   sales:
-    'Put extra focus on commercial content: customer needs, objections, buying signals, stakeholders, commercial next steps, and CRM-relevant facts. technicalSummary may be a Salesforce-style brief.',
+    'Put extra focus on commercial content: customer needs, objections, buying signals, stakeholders, commercial next steps, and CRM-relevant facts. technicalSummary may be a Salesforce-style brief in plain text (no emoji or decorative icons).',
   todos:
     'Put extra focus on executable work: extract every real task with owner, due date, and priority. nextSteps must be concrete and assignable. Keep the executive summary short.'
 };
@@ -126,6 +126,7 @@ Rules:
 - If an owner or due date is missing, set it to "${unspecified}".
 - Convert relative dates (e.g. "next Friday") to absolute dates using the call date: ${opts.callDate}.
 - Write all text fields in ${outputLanguage}.
+- technicalSummary is a CRM/Salesforce note: plain text only, no emoji, icons, or markdown images.
 - Priority must be one of: Hoch, Mittel, Niedrig.
 - startTime and endTime are seconds from the start of the call (numbers).
 - Speaker names should match known participants when possible: ${knownParticipants}.
