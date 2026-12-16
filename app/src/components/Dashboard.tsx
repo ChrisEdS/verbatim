@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CallRecord } from '../types';
 import { SearchIcon, ClockIcon, CheckCircleIcon, SparklesIcon, TrashIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
+import { formatParticipant } from '../services/participants';
 
 interface DashboardProps {
   calls: CallRecord[];
@@ -32,7 +33,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const filteredCalls = calls.filter(call => {
     const matchesSearch =
       call.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      call.participants.some(p => p.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      call.participants.some(p => formatParticipant(p).toLowerCase().includes(searchTerm.toLowerCase())) ||
       call.summary.executiveSummary.toLowerCase().includes(searchTerm.toLowerCase()) ||
       Boolean(call.notes && call.notes.toLowerCase().includes(searchTerm.toLowerCase())) ||
       Boolean(call.summary.technicalSummary && call.summary.technicalSummary.toLowerCase().includes(searchTerm.toLowerCase()));
@@ -44,6 +45,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div>
+      <div className="page-header">
+        <div>
+          <h1>{t.recordedCalls}</h1>
+          <p>{uiLanguage === 'en' ? 'Meetings, notes, and summaries.' : 'Meetings, Notizen und Zusammenfassungen.'}</p>
+        </div>
+      </div>
       {/* Metrics Row */}
       <div className="metrics-grid">
         <div className="metric-card">
@@ -145,8 +152,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div className="call-card-footer">
                   <div className="participants-avatars">
                     {call.participants.map((p, idx) => (
-                      <span key={idx} className="avatar-pill">
-                        {p.split(' ')[0]}
+                      <span key={idx} className="avatar-pill" title={formatParticipant(p)}>
+                        {p.name.split(' ')[0]}
                       </span>
                     ))}
                   </div>

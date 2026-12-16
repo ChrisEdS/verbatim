@@ -5,6 +5,7 @@ import { analyzeCallWithGemini, GeminiError, translateCallWithGemini } from '../
 import { buildSharedNote, MAILTO_SAFE_LENGTH, mailtoUrl } from '../services/share';
 import { createTrelloBoardForCall, hasTrelloCredentials, TrelloError } from '../services/trello';
 import { unspecifiedDueDate } from '../services/dates';
+import { firstParticipantName, formatParticipantList, participantLabels } from '../services/participants';
 import { readingMinutes, transcriptAsText } from '../services/textSearch';
 import { DueDatePicker } from './DueDatePicker';
 import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
@@ -68,7 +69,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   // New todo inputs
   const [isAddingTodo, setIsAddingTodo] = useState(false);
   const [newTask, setNewTask] = useState('');
-  const [newAssignee, setNewAssignee] = useState(call.participants[0] || 'Nicht festgelegt');
+  const [newAssignee, setNewAssignee] = useState(firstParticipantName(call.participants, 'Nicht festgelegt'));
   const [newDueDate, setNewDueDate] = useState('');
   const [newPriority, setNewPriority] = useState<'Hoch' | 'Mittel' | 'Niedrig'>('Mittel');
 
@@ -178,7 +179,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
         model: settings?.geminiModel,
         language: activeLanguage,
         title: call.title,
-        participants: call.participants,
+        participants: participantLabels(call.participants),
         callDate: call.date,
         transcriptText,
         privateNotes: call.notes,
@@ -323,7 +324,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
 
     return `[SALESFORCE TECH SUMMARY]
 📌 Call: ${call.title} | ${call.date}
-👥 Teilnehmer: ${call.participants.join(', ')}
+👥 Teilnehmer: ${formatParticipantList(call.participants)}
 
 ⚙️ KERNAUSSAGEN:
 ${call.summary.executiveSummary}
@@ -480,7 +481,7 @@ ${todosStr}`;
               </span>
               <span>
                 <UsersIcon size={14} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
-                {call.participants.join(', ')}
+                {formatParticipantList(call.participants)}
               </span>
             </div>
           </div>

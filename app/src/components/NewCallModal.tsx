@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { CallRecord, AppSettings, TranscriptSegment } from '../types';
+import { CallRecord, AppSettings, CallParticipant, TranscriptSegment } from '../types';
+import { ParticipantEditor } from './ParticipantEditor';
+import { compactParticipants, firstParticipantName, participantLabels } from '../services/participants';
 import { GeminiModelSelect } from './GeminiModelSelect';
 import { UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
 import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
@@ -29,7 +31,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const t = translations[uiLanguage || settings?.uiLanguage || settings?.defaultLanguage || 'de'].newCall;
   const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>('upload');
   const [title, setTitle] = useState('');
-  const [participants, setParticipants] = useState('');
+  const [participants, setParticipants] = useState<CallParticipant[]>([{ name: '', role: '' }]);
   const [language, setLanguage] = useState<'de' | 'en'>(settings?.defaultLanguage || 'de');
   const [consentChecked, setConsentChecked] = useState(false);
 
@@ -251,7 +253,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       const content = (event.target?.result as string) || '';
       setPastedTranscript(content);
 
-      const parsed = parseTranscriptContent(content, participants.split(',')[0]?.trim() || 'Sprecher 1');
+      const parsed = parseTranscriptContent(content, firstParticipantName(participants, 'Sprecher 1'));
       setTranscriptSegmentsCount(parsed.segments.length);
 
       if (!title.trim()) {
@@ -368,7 +370,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       stopLiveRecording();
     }
 
-    const participantsList = participants.split(',').map(p => p.trim()).filter(Boolean);
+    const participantsList = compactParticipants(participants);
     const callDate = new Date().toLocaleDateString(language === 'de' ? 'de-DE' : 'en-US', {
       day: '2-digit',
       month: 'long',
@@ -416,7 +418,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       }
       const parsed = parseTranscriptContent(
         pastedTranscript.trim(),
-        participantsList[0] || (language === 'de' ? 'Sprecher 1' : 'Speaker 1')
+        firstParticipantName(participantsList, language === 'de' ? 'Sprecher 1' : 'Speaker 1')
       );
       parsedTranscript = parsed.segments;
       transcriptText = parsed.fullText;
@@ -446,7 +448,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         model: settings?.geminiModel,
         language,
         title: title.trim(),
-        participants: participantsList,
+        participants: participantLabels(participantsList),
         callDate,
         audio: audioPart,
         transcriptText,
@@ -817,7 +819,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                   value={pastedTranscript}
                   onChange={e => {
                     setPastedTranscript(e.target.value);
-                    const parsed = parseTranscriptContent(e.target.value, participants.split(',')[0]?.trim() || 'Sprecher 1');
+                    const parsed = parseTranscriptContent(e.target.value, firstParticipantName(participants, 'Sprecher 1'));
                     setTranscriptSegmentsCount(parsed.segments.length);
                   }}
                 />
@@ -844,33 +846,29 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 />
               </div>
 
-              <div className="form-row">
-                <div style={{ flex: 2 }}>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    {t.fieldParticipants}
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={t.participantsPlaceholder}
-                    style={{ width: '100%' }}
-                    value={participants}
-                    onChange={e => setParticipants(e.target.value)}
-                  />
-                </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                  {t.fieldParticipants}
+                </label>
+                <ParticipantEditor
+                  value={participants}
+                  onChange={setParticipants}
+                  uiLanguage={uiLanguage}
+                />
+              </div>
 
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-                    Sprache
-                  </label>
-                  <select
-                    style={{ width: '100%' }}
-                    value={language}
-                    onChange={e => setLanguage(e.target.value as any)}
-                  >
-                    <option value="de">Deutsch (DE)</option>
-                    <option value="en">Englisch (EN)</option>
-                  </select>
-                </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                  {t.fieldLanguage}
+                </label>
+                <select
+                  style={{ width: '100%', maxWidth: 220 }}
+                  value={language}
+                  onChange={e => setLanguage(e.target.value as 'de' | 'en')}
+                >
+                  <option value="de">Deutsch (DE)</option>
+                  <option value="en">Englisch (EN)</option>
+                </select>
               </div>
 
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>

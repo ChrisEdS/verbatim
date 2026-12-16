@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { ActionItem, CallRecord, Priority } from '../types';
+import { ActionItem, CallParticipant, CallRecord, Priority } from '../types';
 import { FileTextIcon, PlusIcon, TrashIcon } from './Icons';
-import { UiLanguage } from '../data/translations';
+import { UiLanguage, translations } from '../data/translations';
 import { DueDatePicker } from './DueDatePicker';
+import { ParticipantEditor } from './ParticipantEditor';
+import { compactParticipants } from '../services/participants';
 
 interface NewNoteModalProps {
   isOpen: boolean;
@@ -26,7 +28,7 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
   uiLanguage = 'de'
 }) => {
   const [title, setTitle] = useState('');
-  const [participants, setParticipants] = useState('');
+  const [participants, setParticipants] = useState<CallParticipant[]>([{ name: '', role: '' }]);
   const [notes, setNotes] = useState('');
   const [todos, setTodos] = useState<DraftTodo[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +61,7 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
     }
 
     const unspecified = de ? 'Nicht festgelegt' : 'Not specified';
-    const participantsList = participants.split(',').map(p => p.trim()).filter(Boolean);
+    const participantsList = compactParticipants(participants);
     const actionItems: ActionItem[] = todos
       .filter(t => t.task.trim())
       .map((t, index) => ({
@@ -100,7 +102,7 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
 
     onNoteCreated(note);
     setTitle('');
-    setParticipants('');
+    setParticipants([{ name: '', role: '' }]);
     setNotes('');
     setTodos([]);
     setError(null);
@@ -134,14 +136,12 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
 
           <div>
             <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
-              {de ? 'Personen (optional, Komma-getrennt)' : 'People (optional, comma-separated)'}
+              {translations[uiLanguage].newCall.fieldParticipants}
             </label>
-            <input
-              type="text"
-              style={{ width: '100%' }}
-              placeholder={de ? 'z.B. Anna, Max' : 'e.g. Anna, Max'}
+            <ParticipantEditor
               value={participants}
-              onChange={e => setParticipants(e.target.value)}
+              onChange={setParticipants}
+              uiLanguage={uiLanguage}
             />
           </div>
 

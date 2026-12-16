@@ -30,12 +30,17 @@ export interface SummaryData {
   nextSteps: string[];
 }
 
+export interface CallParticipant {
+  name: string;
+  role?: string;
+}
+
 export interface CallRecord {
   id: string;
   title: string;
   date: string;
   duration: number; // in seconds
-  participants: string[];
+  participants: CallParticipant[];
   language: 'de' | 'en';
   status: 'ready' | 'processing';
   summary: SummaryData;
@@ -58,6 +63,56 @@ export interface GoogleCliAuth {
   lastVerified: string;
   statusText: string;
   apiKey?: string;
+}
+
+export type AppView =
+  | 'home'
+  | 'dashboard'
+  | 'todos'
+  | 'dictionary'
+  | 'snippets'
+  | 'style'
+  | 'scratchpad'
+  | 'settings';
+
+export type DictationTone = 'formal' | 'casual' | 'very_casual' | 'excited';
+export type DictationCleanup = 'none' | 'light' | 'medium';
+
+export interface DictationStyleSettings {
+  tone: DictationTone;
+  cleanup: DictationCleanup;
+}
+
+export interface DictionaryEntry {
+  id: string;
+  word: string;
+  misspelling?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Snippet {
+  id: string;
+  trigger: string;
+  expansion: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Dictation {
+  id: string;
+  createdAt: string;
+  rawText: string;
+  displayText: string;
+  audioKey?: string;
+  undone?: boolean;
+}
+
+export interface ScratchNote {
+  id: string;
+  title: string;
+  body: string;
+  updatedAt: string;
 }
 
 export interface AppSettings {

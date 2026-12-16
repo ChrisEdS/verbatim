@@ -1,5 +1,6 @@
 import { DEFAULT_GEMINI_MODEL } from '../data/geminiModels';
-import { ActionItem, Priority, SummaryData, TranscriptSegment } from '../types';
+import { dictionaryHint, loadDictionary } from './dictation';
+import { ActionItem, DictationCleanup, DictationTone, Priority, SummaryData, TranscriptSegment } from '../types';
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const MAX_INLINE_BYTES = 15 * 1024 * 1024;
@@ -92,6 +93,7 @@ export async function analyzeCallWithGemini(opts: {
   const knownParticipants = opts.participants.length
     ? opts.participants.join(', ')
     : '(none provided — infer speaker labels from the recording if possible)';
+  const dictionaryTerms = dictionaryHint(loadDictionary());
 
   const prompt = `You are analyzing a meeting for CallSummarizer.
 Return ONLY valid JSON matching this schema:
@@ -115,6 +117,7 @@ Rules:
 - startTime and endTime are seconds from the start of the call (numbers).
 - Speaker names should match known participants when possible: ${knownParticipants}.
 - Meeting title: ${opts.title}
+${dictionaryTerms ? `- Prefer these spellings for names and jargon: ${dictionaryTerms}.` : ''}
 ${opts.skipTranscript ? '- Do NOT return a transcript array; return "transcript": [].' : ''}
 ${opts.transcriptText?.trim() ? `\nExisting transcript / spoken text:\n${opts.transcriptText.trim()}` : ''}
 ${opts.privateNotes?.trim() ? `
@@ -128,6 +131,52 @@ ${opts.audio ? '\nThe attached media is the meeting recording. Transcribe it wit
 
   const json = await generateStructuredJson(opts.apiKey, opts.model, prompt, opts.audio);
   return mapStructuredOutput(json, unspecified);
+}
+
+export async function polishDictationWithGemini(opts: {
+  apiKey: string;
+  model?: string;
+  language: 'de' | 'en';
+  text: string;
+  tone: DictationTone;
+  cleanup: DictationCleanup;
+}): Promise<string> {
+  const source = opts.text.trim();
+  if (!source || opts.cleanup === 'none') return source;
+
+  const outputLanguage = opts.language === 'de' ? 'German' : 'English';
+  const toneGuide: Record<DictationTone, string> = {
+    formal: 'Use capitals and complete punctuation. Keep a professional tone.',
+    casual: 'Keep capitals, use lighter punctuation, and a conversational tone.',
+    very_casual: 'Use lowercase and light punctuation, like a chat message.',
+    excited: 'Keep capitals and use a warmer, more enthusiastic tone with exclamation marks where natural.'
+  };
+  const cleanupGuide =
+    opts.cleanup === 'medium'
+      ? 'You may lightly reword phrases for clarity. Do not add facts.'
+      : 'Keep the wording. Only add punctuation, fix grammar, and remove leftover filler.';
+
+  const terms = dictionaryHint(loadDictionary());
+  const prompt = `Polish this dictated text.
+Return ONLY JSON: { "text": "string" }
+
+Rules:
+- Write in ${outputLanguage}.
+- ${toneGuide[opts.tone]}
+- ${cleanupGuide}
+- Do not invent content.
+- Preserve names, numbers, URLs, and these spellings if they appear: ${terms || '(none)'}.
+
+Text:
+${source}`;
+
+  try {
+    const json = await generateStructuredJson(opts.apiKey, opts.model, prompt);
+    const polished = (json as GeminiStructuredOutput & { text?: string }).text;
+    return (polished || source).trim() || source;
+  } catch {
+    return source;
+  }
 }
 
 export async function translateCallWithGemini(opts: {

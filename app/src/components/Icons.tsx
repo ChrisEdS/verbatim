@@ -198,3 +198,83 @@ export const RefreshIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
 );
 
 export const CloudIcon = SalesforceIcon;
+
+export const HomeIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="M3 10.5 12 3l9 7.5"/>
+    <path d="M5 9.5V21h14V9.5"/>
+  </svg>
+);
+
+export const BookIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+    <path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15Z"/>
+  </svg>
+);
+
+export const ScissorsIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <circle cx="6" cy="6" r="3"/>
+    <circle cx="6" cy="18" r="3"/>
+    <line x1="20" x2="8.12" y1="4" y2="15.88"/>
+    <line x1="14.47" x2="20" y1="14.48" y2="20"/>
+    <line x1="8.12" x2="12" y1="8.12" y2="12"/>
+  </svg>
+);
+
+export const TypeIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <polyline points="4 7 4 4 20 4 20 7"/>
+    <line x1="9" x2="15" y1="20" y2="20"/>
+    <line x1="12" x2="12" y1="4" y2="20"/>
+  </svg>
+);
+
+export const WandIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="m15 4 5 5"/>
+    <path d="m3.5 20.5 11-11"/>
+    <path d="M18 2v4"/>
+    <path d="M20 4h-4"/>
+    <path d="M6.5 8.5 5 7"/>
+    <path d="M11 3.5 9.5 2"/>
+  </svg>
+);
+
+export const UndoIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="M3 7v6h6"/>
+    <path d="M3 13a9 9 0 1 0 3-7.2L3 7"/>
+  </svg>
+);
+
+export const MoreHorizontalIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <circle cx="5" cy="12" r="1"/>
+    <circle cx="12" cy="12" r="1"/>
+    <circle cx="19" cy="12" r="1"/>
+  </svg>
+);
+
+export const MenuIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <line x1="4" x2="20" y1="6" y2="6"/>
+    <line x1="4" x2="20" y1="12" y2="12"/>
+    <line x1="4" x2="20" y1="18" y2="18"/>
+  </svg>
+);
+
+export const XIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <line x1="18" x2="6" y1="6" y2="18"/>
+    <line x1="6" x2="18" y1="6" y2="18"/>
+  </svg>
+);
+
+export const KeyboardIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <rect width="20" height="14" x="2" y="6" rx="2"/>
+    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>
+  </svg>
+);

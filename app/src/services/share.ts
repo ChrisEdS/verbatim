@@ -1,4 +1,5 @@
 import { CallRecord } from '../types';
+import { formatParticipantList } from './participants';
 
 export interface SharedNote {
   subject: string;
@@ -16,8 +17,8 @@ export function buildSharedNote(call: CallRecord, lang: 'de' | 'en' = 'de'): Sha
   lines.push(call.date);
   if (call.participants.length) {
     lines.push(lang === 'de'
-      ? `Teilnehmer: ${call.participants.join(', ')}`
-      : `Participants: ${call.participants.join(', ')}`);
+      ? `Teilnehmer: ${formatParticipantList(call.participants)}`
+      : `Participants: ${formatParticipantList(call.participants)}`);
   }
   lines.push('');
 
@@ -67,7 +68,7 @@ function toMarkdown(call: CallRecord, lang: 'de' | 'en'): string {
   parts.push(`# ${call.title}`);
   parts.push(`**${lang === 'de' ? 'Datum' : 'Date'}:** ${call.date}`);
   if (call.participants.length) {
-    parts.push(`**${lang === 'de' ? 'Teilnehmer' : 'Participants'}:** ${call.participants.join(', ')}`);
+    parts.push(`**${lang === 'de' ? 'Teilnehmer' : 'Participants'}:** ${formatParticipantList(call.participants)}`);
   }
   parts.push('');
   if (call.summary.executiveSummary.trim()) {

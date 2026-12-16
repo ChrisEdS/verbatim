@@ -6,7 +6,11 @@ export const initialCalls: CallRecord[] = [
     title: 'Sprint Planning & Release Q1 2027 (Zoom)',
     date: '15. Dezember 2026',
     duration: 184, // 3 min 4 sec
-    participants: ['Sarah Lindner (Lead)', 'Maximilian Koch (Dev)', 'Anna Weber (Design)'],
+    participants: [
+      { name: 'Sarah Lindner', role: 'Lead' },
+      { name: 'Maximilian Koch', role: 'Dev' },
+      { name: 'Anna Weber', role: 'Design' }
+    ],
     language: 'de',
     status: 'ready',
     audioDurationFormatted: '03:04',
@@ -125,7 +129,11 @@ export const initialCalls: CallRecord[] = [
     title: 'Customer Onboarding: Acme Corp Enterprise (Teams)',
     date: '14. Dezember 2026',
     duration: 145, // 2 min 25 sec
-    participants: ['David Miller (CSM)', 'Elena Rostova (CTO, Acme)', 'Marcus Vogt (Solutions)'],
+    participants: [
+      { name: 'David Miller', role: 'CSM' },
+      { name: 'Elena Rostova', role: 'CTO, Acme' },
+      { name: 'Marcus Vogt', role: 'Solutions' }
+    ],
     language: 'en',
     status: 'ready',
     audioDurationFormatted: '02:25',
