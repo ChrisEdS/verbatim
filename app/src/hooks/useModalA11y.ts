@@ -1,4 +1,4 @@
-import { RefObject, useEffect } from 'react';
+import { RefObject, useEffect, useRef } from 'react';
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -8,6 +8,9 @@ export function useModalA11y(
   onClose: () => void,
   containerRef: RefObject<HTMLElement | null>
 ): void {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!active) return;
     const node = containerRef.current;
@@ -24,7 +27,7 @@ export function useModalA11y(
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !node) return;
@@ -46,5 +49,7 @@ export function useModalA11y(
       document.removeEventListener('keydown', onKey);
       previous?.focus?.();
     };
-  }, [active, onClose, containerRef]);
+    // onClose is read from a ref so identity changes (inline handlers) do not
+    // re-run the effect — otherwise first.focus() steals caret on every keystroke.
+  }, [active, containerRef]);
 }

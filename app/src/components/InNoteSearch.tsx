@@ -34,6 +34,7 @@ export const InNoteSearchBar: React.FC<InNoteSearchBarProps> = ({ search, placeh
       <input
         ref={search.inputRef}
         type="text"
+        size={1}
         autoComplete="off"
         value={search.query}
         onChange={e => search.setQuery(e.target.value)}

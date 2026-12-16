@@ -16,27 +16,36 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveAudioBlob(key: string, blob: Blob): Promise<void> {
+export async function saveRecord(key: string, value: unknown): Promise<void> {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(blob, key);
+    tx.objectStore(STORE).put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
   db.close();
 }
 
-export async function loadAudioBlob(key: string): Promise<Blob | null> {
+export async function loadRecord<T>(key: string): Promise<T | null> {
   const db = await openDb();
-  const blob = await new Promise<Blob | null>((resolve, reject) => {
+  const value = await new Promise<T | null>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
     const req = tx.objectStore(STORE).get(key);
-    req.onsuccess = () => resolve((req.result as Blob) || null);
+    req.onsuccess = () => resolve((req.result as T) ?? null);
     req.onerror = () => reject(req.error);
   });
   db.close();
-  return blob;
+  return value;
+}
+
+export async function saveAudioBlob(key: string, blob: Blob): Promise<void> {
+  return saveRecord(key, blob);
+}
+
+export async function loadAudioBlob(key: string): Promise<Blob | null> {
+  const value = await loadRecord<unknown>(key);
+  return value instanceof Blob ? value : null;
 }
 
 export async function deleteAudioBlob(key: string): Promise<void> {

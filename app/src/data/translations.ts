@@ -314,6 +314,8 @@ export const translations = {
       liveThoughts: 'Meine Gedanken',
       liveThoughtsPlaceholder: 'Stichworte, die du nicht vergessen willst…',
       liveSearchPlaceholder: 'Im Live-Transkript suchen…',
+      downloadRecording: 'Aufnahme herunterladen',
+      restoredRecording: 'Aufnahme wiederhergestellt. Sie wurde nicht verworfen.',
     }
   },
   en: {
@@ -629,6 +631,8 @@ export const translations = {
       liveThoughts: 'My thoughts',
       liveThoughtsPlaceholder: 'Notes you do not want to miss…',
       liveSearchPlaceholder: 'Search the live transcript…',
+      downloadRecording: 'Download recording',
+      restoredRecording: 'Recording restored. It was not discarded.',
     }
   }
 } as const;

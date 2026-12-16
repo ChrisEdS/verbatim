@@ -19,15 +19,17 @@ import {
 import { parseTranscriptContent, formatClock } from '../services/transcript';
 import { saveAudioBlob } from '../services/dictationAudio';
 import {
-  createRecorder,
-  openMicStream,
-  pauseRecorder,
-  resumeRecorder,
-  startSpeechRecognition,
-  stopRecorderWithBlob,
-  stopTracks,
-  type SpeechHandle
-} from '../services/mediaCapture';
+  clearLiveRecording,
+  getLiveSnapshot,
+  hydrateLiveRecording,
+  persistLiveDraftNow,
+  setLiveDeviceLostHandler,
+  setLiveFormMeta,
+  startLiveSession,
+  stopLiveSession,
+  subscribeLiveRecording,
+  toggleLivePause
+} from '../services/liveRecordingSession';
 
 interface NewCallModalProps {
   isOpen: boolean;
@@ -68,8 +70,10 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const t = translations[uiLanguage].newCall;
   const tc = translations[uiLanguage].common;
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>('upload');
-  const [title, setTitle] = useState('');
+  const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>(
+    getLiveSnapshot().status === 'idle' ? 'upload' : 'record'
+  );
+  const [title, setTitleState] = useState(() => getLiveSnapshot().title);
   const [participants, setParticipants] = useState<CallParticipant[]>([{ name: '', role: '' }]);
   const [language, setLanguage] = useState<'de' | 'en'>(settings?.defaultLanguage || 'de');
   const [localConsent, setLocalConsent] = useState(false);
@@ -88,21 +92,26 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const [fileAudioUrl, setFileAudioUrl] = useState<string | null>(null);
   const [fileDurationSec, setFileDurationSec] = useState<number>(0);
 
-  const [isRecording, setIsRecording] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [recordSeconds, setRecordSeconds] = useState(0);
-  const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
-  const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null);
-  const [liveTranscript, setLiveTranscript] = useState('');
-  const [recordedTranscriptInput, setRecordedTranscriptInput] = useState('');
-  const [privateNotes, setPrivateNotes] = useState('');
+  const [live, setLive] = useState(getLiveSnapshot);
+  const isRecording = live.status === 'recording' || live.status === 'paused';
+  const isPaused = live.status === 'paused';
+  const recordSeconds = live.elapsedSec;
+  const recordedAudioUrl = live.objectUrl;
+  const recordedAudioBlob = live.blob;
+  const liveTranscript = live.transcript;
+  const recordedTranscriptInput = live.transcript;
+  const [privateNotes, setPrivateNotesState] = useState(() => getLiveSnapshot().privateNotes);
   const [micError, setMicError] = useState<string | null>(null);
 
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const mimeRef = useRef('audio/webm');
-  const recognitionRef = useRef<SpeechHandle | null>(null);
+  const setTitle = (value: string) => {
+    setTitleState(value);
+    setLiveFormMeta({ title: value });
+  };
+
+  const setPrivateNotes = (value: string) => {
+    setPrivateNotesState(value);
+    setLiveFormMeta({ privateNotes: value });
+  };
 
   const transcriptInputRef = useRef<HTMLInputElement | null>(null);
   const [pastedTranscript, setPastedTranscript] = useState('');
@@ -138,18 +147,30 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   });
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
-    if (isRecording && !isPaused) {
-      interval = setInterval(() => setRecordSeconds(s => s + 1), 1000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [isRecording, isPaused]);
+    const unsub = subscribeLiveRecording(() => setLive(getLiveSnapshot()));
+    void hydrateLiveRecording().then(snap => {
+      setLive(snap);
+      if (snap.title) setTitleState(current => current || snap.title);
+      if (snap.privateNotes) setPrivateNotesState(current => current || snap.privateNotes);
+      if (snap.status !== 'idle') setActiveTab('record');
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    setLiveDeviceLostHandler(() => setMicError(tc.micDeviceLost));
+    return () => setLiveDeviceLostHandler(null);
+  }, [tc.micDeviceLost]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (live.status !== 'idle') setActiveTab('record');
+  }, [isOpen, live.status]);
 
   useEffect(() => {
     if (!isRecording) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      void persistLiveDraftNow();
       event.preventDefault();
       event.returnValue = tc.recordingLeaveWarning;
     };
@@ -159,12 +180,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
   useEffect(() => {
     return () => {
-      stopTracks(mediaStreamRef.current);
-      recognitionRef.current?.stop();
-      if (fileAudioUrl) URL.revokeObjectURL(fileAudioUrl);
-      if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
+      void persistLiveDraftNow();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const applyFile = (file: File) => {
@@ -199,35 +216,9 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       return;
     }
     setMicError(null);
-    audioChunksRef.current = [];
-    if (recordedAudioUrl) URL.revokeObjectURL(recordedAudioUrl);
-    setRecordedAudioUrl(null);
-    setRecordedAudioBlob(null);
-    setLiveTranscript('');
-    setRecordedTranscriptInput('');
-    setRecordSeconds(0);
-    setIsPaused(false);
-
     try {
-      const stream = await openMicStream(() => {
-        setMicError(tc.micDeviceLost);
-        void stopLiveRecording();
-      });
-      mediaStreamRef.current = stream;
-      const { recorder, mimeType } = createRecorder(stream, chunk => {
-        audioChunksRef.current.push(chunk);
-      });
-      mimeRef.current = mimeType;
-      mediaRecorderRef.current = recorder;
-      recognitionRef.current = startSpeechRecognition({
-        lang: language,
-        onResult: text => {
-          setLiveTranscript(text);
-          setRecordedTranscriptInput(text);
-        },
-        onError: err => console.warn('SpeechRecognition error:', err)
-      });
-      setIsRecording(true);
+      await startLiveSession({ lang: language });
+      setActiveTab('record');
     } catch (err) {
       const message = err instanceof Error ? err.message : tc.micConsentRequired;
       setMicError(message);
@@ -235,26 +226,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   };
 
   const stopLiveRecording = async (): Promise<Blob | null> => {
-    setIsRecording(false);
-    setIsPaused(false);
-    recognitionRef.current?.stop();
-    recognitionRef.current = null;
-    const blob = await stopRecorderWithBlob(
-      mediaRecorderRef.current,
-      audioChunksRef.current,
-      mimeRef.current
-    );
-    stopTracks(mediaStreamRef.current);
-    mediaStreamRef.current = null;
-    mediaRecorderRef.current = null;
-    if (blob) {
-      setRecordedAudioBlob(blob);
-      const url = URL.createObjectURL(blob);
-      setRecordedAudioUrl(prev => {
-        if (prev) URL.revokeObjectURL(prev);
-        return url;
-      });
-    }
+    const blob = await stopLiveSession();
     if (!title.trim()) {
       setTitle(
         (uiLanguage === 'en' ? 'Meeting recording: ' : 'Meeting-Aufnahme: ') +
@@ -271,14 +243,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   };
 
   const togglePause = () => {
-    if (!mediaRecorderRef.current) return;
-    if (isPaused) {
-      resumeRecorder(mediaRecorderRef.current);
-      setIsPaused(false);
-    } else {
-      pauseRecorder(mediaRecorderRef.current);
-      setIsPaused(true);
-    }
+    toggleLivePause();
   };
 
   const handleTranscriptFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -446,6 +411,9 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       };
 
       setIsProcessing(false);
+      if (activeTab === 'record') {
+        await clearLiveRecording();
+      }
       onCallCreated(generatedCall);
       onClose();
     } catch (err) {
@@ -633,6 +601,11 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
             {activeTab === 'record' && (
               <div className="recording-box">
+                {live.restored && live.status === 'ready' && (
+                  <div className="recording-restore-banner" role="status">
+                    {t.restoredRecording}
+                  </div>
+                )}
                 {micError && (
                   <div style={{ color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
                     {micError}
@@ -718,23 +691,46 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                     {recordedAudioUrl && (
                       <div style={{ marginBottom: '0.75rem' }}>
                         <audio controls src={recordedAudioUrl} style={{ height: '36px', width: '100%' }} />
+                        <a
+                          className="btn-secondary"
+                          href={recordedAudioUrl}
+                          download={`aufnahme-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.webm`}
+                          style={{
+                            display: 'inline-flex',
+                            marginTop: '0.5rem',
+                            fontSize: '0.75rem',
+                            padding: '0.25rem 0.5rem'
+                          }}
+                        >
+                          {t.downloadRecording}
+                        </a>
                         <textarea
                           rows={2}
                           style={{ width: '100%', marginTop: '0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.825rem' }}
                           value={recordedTranscriptInput}
-                          onChange={e => setRecordedTranscriptInput(e.target.value)}
+                          onChange={e => setLiveFormMeta({ transcript: e.target.value })}
                         />
                       </div>
                     )}
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => void startLiveRecording()}
-                      disabled={!consentChecked}
-                    >
-                      <MicIcon size={16} />
-                      <span>{recordedAudioUrl ? (uiLanguage === 'en' ? 'Record again' : 'Neu aufnehmen') : t.startRecord}</span>
-                    </button>
+                    <div className="recording-start">
+                      <label className="consent-row">
+                        <input
+                          type="checkbox"
+                          checked={consentChecked}
+                          onChange={e => setConsentChecked(e.target.checked)}
+                        />
+                        <span>{t.gdprText}</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => void startLiveRecording()}
+                        disabled={!consentChecked}
+                      >
+                        <MicIcon size={16} />
+                        <span>{recordedAudioUrl ? (uiLanguage === 'en' ? 'Record again' : 'Neu aufnehmen') : t.startRecord}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -830,15 +826,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 </select>
               </div>
 
-              <label className="consent-row">
-                <input
-                  type="checkbox"
-                  checked={consentChecked}
-                  onChange={e => setConsentChecked(e.target.checked)}
-                />
-                <span>{t.gdprText}</span>
-              </label>
-
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.8rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
@@ -866,6 +853,17 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 >
                   {processingError}
                 </div>
+              )}
+
+              {activeTab !== 'record' && (
+                <label className="consent-row">
+                  <input
+                    type="checkbox"
+                    checked={consentChecked}
+                    onChange={e => setConsentChecked(e.target.checked)}
+                  />
+                  <span>{t.gdprText}</span>
+                </label>
               )}
 
               <div className="modal-footer">
@@ -902,3 +900,4 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     </div>
   );
 };
+

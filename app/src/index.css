@@ -1427,13 +1427,23 @@ code {
   font-size: 0.925rem;
   line-height: 1.6;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .section-heading-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.4rem;
   flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.section-heading-actions .in-note-search {
+  flex: 1 1 12rem;
+  max-width: 22rem;
 }
 
 .section-heading-hint {
@@ -1497,6 +1507,14 @@ code {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.summary-toolbar-actions .in-note-search {
+  flex: 1 1 12rem;
+  max-width: 22rem;
 }
 
 .summary-focus-wrap {
@@ -1623,14 +1641,20 @@ code {
   display: flex;
   align-items: center;
   gap: 0.3rem;
+  min-width: 0;
+  flex: 1 1 10rem;
+  max-width: 100%;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: 999px;
   padding: 0.15rem 0.4rem 0.15rem 0.55rem;
+  overflow: hidden;
 }
 
 .in-note-search input {
-  width: 11rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
   border: none;
   background: transparent;
   font-size: 0.8rem;
@@ -1642,6 +1666,7 @@ code {
 }
 
 .in-note-search-count {
+  flex-shrink: 0;
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--text-muted);
@@ -1649,10 +1674,20 @@ code {
   text-align: right;
 }
 
+.in-note-search-count:empty {
+  display: none;
+  min-width: 0;
+}
+
 .in-note-search .btn-icon {
+  flex-shrink: 0;
   width: 26px;
   height: 26px;
   font-size: 0.65rem;
+}
+
+.in-note-search svg {
+  flex-shrink: 0;
 }
 
 .in-note-search-toggle {
@@ -1661,14 +1696,20 @@ code {
 
 .live-note-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0.75rem;
   text-align: left;
   margin-bottom: 1rem;
+  min-width: 0;
+  width: 100%;
 }
 
 .live-transcript-pane,
 .live-thoughts-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -1681,7 +1722,26 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  min-width: 0;
+  flex-wrap: wrap;
   margin-bottom: 0.4rem;
+}
+
+.live-pane-header > strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.live-pane-header .in-note-search {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.live-pane-header .in-note-search-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .live-transcript-pane strong,
@@ -1693,8 +1753,14 @@ code {
 }
 
 .live-transcript-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   max-height: 180px;
+  overflow-x: hidden;
   overflow-y: auto;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   font-size: 0.85rem;
   line-height: 1.55;
   color: var(--text-primary);
@@ -1704,10 +1770,13 @@ code {
 .live-transcript-empty {
   font-size: 0.8rem;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .live-thoughts-input {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 120px;
   font-size: 0.85rem;
   line-height: 1.5;
@@ -1898,6 +1967,7 @@ code {
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
+  min-width: 0;
   margin-bottom: 1.25rem;
 }
 
@@ -1942,6 +2012,18 @@ code {
   padding: 2rem 1.5rem;
   text-align: center;
   margin-bottom: 1rem;
+  min-width: 0;
+}
+
+.recording-restore-banner {
+  text-align: left;
+  color: var(--warning);
+  background: var(--warning-light);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.75rem;
+  font-size: 0.8rem;
+  margin-bottom: 0.85rem;
 }
 
 .recording-dock {
@@ -2095,6 +2177,22 @@ select:focus-visible,
   margin: 0;
   padding: 0;
   flex-shrink: 0;
+  align-self: center;
+}
+
+.recording-start {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+  text-align: left;
+}
+
+.recording-start .consent-row {
+  margin-bottom: 0;
+}
+
+.recording-start .btn-primary {
   align-self: center;
 }
 
@@ -2403,11 +2501,11 @@ select:focus-visible,
   }
 
   .live-note-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .in-note-search input {
-    width: 8rem;
+  .in-note-search {
+    flex-basis: 8rem;
   }
 
   .settings-form-actions {
