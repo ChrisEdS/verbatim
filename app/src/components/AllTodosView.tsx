@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { ActionItem, CallRecord } from '../types';
-import { SearchIcon, TrashIcon } from './Icons';
+import { ColumnsIcon, ExpandIcon, ListIcon, SearchIcon, TrashIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
 import { DueDatePicker } from './DueDatePicker';
+import { TodoCardModal } from './TodoCardModal';
+import { BoardTodo, TodoBoard } from './TodoBoard';
+import { todoStatus } from '../services/todos';
 
 interface AllTodosViewProps {
   calls: CallRecord[];
@@ -17,6 +20,8 @@ interface AllTodosViewProps {
   uiLanguage?: UiLanguage;
 }
 
+type TodoView = 'list' | 'board';
+
 export const AllTodosView: React.FC<AllTodosViewProps> = ({
   calls,
   onToggleTodo,
@@ -29,13 +34,21 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [filterAssignee, setFilterAssignee] = useState('all');
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'completed'>('open');
+  const [view, setView] = useState<TodoView>(() =>
+    (localStorage.getItem('call_summarizer_todo_view') as TodoView) || 'list'
+  );
+  const [openTodo, setOpenTodo] = useState<{ callId: string; todoId: string } | null>(null);
 
-  const allTodos = calls.flatMap(call =>
+  const setTodoView = (next: TodoView) => {
+    setView(next);
+    localStorage.setItem('call_summarizer_todo_view', next);
+  };
+
+  const allTodos: BoardTodo[] = calls.flatMap(call =>
     call.actionItems.map(item => ({
       ...item,
       callId: call.id,
-      callTitle: call.title,
-      callDate: call.date
+      callTitle: call.title
     }))
   );
 
@@ -48,16 +61,19 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
       todo.assignee.toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesAssignee = filterAssignee === 'all' || todo.assignee === filterAssignee;
-
+    const status = todoStatus(todo);
     const matchesStatus =
       filterStatus === 'all' ||
-      (filterStatus === 'open' && !todo.completed) ||
-      (filterStatus === 'completed' && todo.completed);
+      (filterStatus === 'open' && status !== 'done') ||
+      (filterStatus === 'completed' && status === 'done');
 
     return matchesSearch && matchesAssignee && matchesStatus;
   });
 
-  const totalOpen = allTodos.filter(todo => !todo.completed).length;
+  const totalOpen = allTodos.filter(todo => todoStatus(todo) !== 'done').length;
+  const activeTodo = openTodo
+    ? allTodos.find(todo => todo.callId === openTodo.callId && todo.id === openTodo.todoId)
+    : undefined;
 
   return (
     <div>
@@ -82,9 +98,27 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
         </div>
 
         <div className="filter-group">
+          <div className="todo-view-toggle" role="group" aria-label={t.viewList}>
+            <button
+              type="button"
+              className={view === 'list' ? 'is-active' : ''}
+              onClick={() => setTodoView('list')}
+            >
+              <ListIcon size={14} />
+              {t.viewList}
+            </button>
+            <button
+              type="button"
+              className={view === 'board' ? 'is-active' : ''}
+              onClick={() => setTodoView('board')}
+            >
+              <ColumnsIcon size={14} />
+              {t.viewBoard}
+            </button>
+          </div>
           <select
             value={filterStatus}
-            onChange={e => setFilterStatus(e.target.value as any)}
+            onChange={e => setFilterStatus(e.target.value as 'all' | 'open' | 'completed')}
           >
             <option value="open">{t.filterOnlyOpen}</option>
             <option value="completed">{t.filterOnlyCompleted}</option>
@@ -103,107 +137,141 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
         </div>
       </div>
 
-      <div className="section-card table-scroll" style={{ padding: 0 }}>
-        <table className="todos-table">
-          <thead>
-            <tr>
-              <th className="col-check"></th>
-              <th className="col-task">{t.colTask}</th>
-              <th className="col-call">{t.colCall}</th>
-              <th className="col-person">{t.colAssignee}</th>
-              <th className="col-due">{t.colDueDate}</th>
-              <th className="col-prio">{t.colPriority}</th>
-              <th className="col-actions"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredTodos.length === 0 ? (
+      {view === 'board' ? (
+        <TodoBoard
+          items={filteredTodos}
+          uiLanguage={uiLanguage}
+          onOpen={item => setOpenTodo({ callId: item.callId, todoId: item.id })}
+          onUpdate={onUpdateTodo}
+        />
+      ) : (
+        <div className="section-card table-scroll" style={{ padding: 0 }}>
+          <table className="todos-table">
+            <thead>
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
-                  {t.noTodos}
-                </td>
+                <th className="col-check"></th>
+                <th className="col-task">{t.colTask}</th>
+                <th className="col-call">{t.colCall}</th>
+                <th className="col-person">{t.colAssignee}</th>
+                <th className="col-due">{t.colDueDate}</th>
+                <th className="col-prio">{t.colPriority}</th>
+                <th className="col-actions"></th>
               </tr>
-            ) : (
-              filteredTodos.map(todo => (
-                <tr key={`${todo.callId}-${todo.id}`} className="todo-row">
-                  <td className="col-check">
-                    <input
-                      type="checkbox"
-                      checked={todo.completed}
-                      onChange={() => onToggleTodo(todo.callId, todo.id)}
-                      style={{ cursor: 'pointer', width: 15, height: 15 }}
-                    />
-                  </td>
-                  <td className="col-task">
-                    <input
-                      type="text"
-                      className={`todo-inline-input todo-task ${todo.completed ? 'completed' : ''}`}
-                      value={todo.task}
-                      title={todo.task}
-                      onChange={e => onUpdateTodo(todo.callId, todo.id, { task: e.target.value })}
-                      aria-label={t.colTask}
-                    />
-                  </td>
-                  <td className="col-call">
-                    <button
-                      onClick={() => onSelectCall(todo.callId)}
-                      style={{
-                        color: 'var(--accent)',
-                        fontWeight: 500,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        padding: 0
-                      }}
-                      title={todo.callTitle}
-                    >
-                      {todo.callTitle}
-                    </button>
-                  </td>
-                  <td className="col-person">
-                    <input
-                      type="text"
-                      className="todo-inline-input"
-                      value={todo.assignee}
-                      onChange={e => onUpdateTodo(todo.callId, todo.id, { assignee: e.target.value })}
-                      aria-label={t.colAssignee}
-                    />
-                  </td>
-                  <td className="col-due">
-                    <DueDatePicker
-                      className="todo-inline-input"
-                      value={todo.dueDate}
-                      language={uiLanguage}
-                      onChange={dueDate => onUpdateTodo(todo.callId, todo.id, { dueDate })}
-                      aria-label={t.colDueDate}
-                    />
-                  </td>
-                  <td className="col-prio">
-                    <select
-                      className="todo-inline-input"
-                      value={todo.priority}
-                      onChange={e => onUpdateTodo(todo.callId, todo.id, { priority: e.target.value as ActionItem['priority'] })}
-                      aria-label={t.colPriority}
-                    >
-                      <option value="Hoch">{t.high}</option>
-                      <option value="Mittel">{t.medium}</option>
-                      <option value="Niedrig">{t.low}</option>
-                    </select>
-                  </td>
-                  <td className="col-actions">
-                    <button
-                      className="btn-icon"
-                      title={t.deleteTodo}
-                      onClick={() => onDeleteTodo(todo.callId, todo.id)}
-                    >
-                      <TrashIcon size={14} />
-                    </button>
+            </thead>
+            <tbody>
+              {filteredTodos.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
+                    {t.noTodos}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              ) : (
+                filteredTodos.map(todo => (
+                  <tr key={`${todo.callId}-${todo.id}`} className="todo-row">
+                    <td className="col-check">
+                      <input
+                        type="checkbox"
+                        checked={todo.completed}
+                        onChange={() => onToggleTodo(todo.callId, todo.id)}
+                      />
+                    </td>
+                    <td className="col-task">
+                      <input
+                        type="text"
+                        className={`todo-inline-input todo-task ${todo.completed ? 'completed' : ''}`}
+                        value={todo.task}
+                        title={todo.task}
+                        onChange={e => onUpdateTodo(todo.callId, todo.id, { task: e.target.value })}
+                        onDoubleClick={() => setOpenTodo({ callId: todo.callId, todoId: todo.id })}
+                        aria-label={t.colTask}
+                      />
+                    </td>
+                    <td className="col-call">
+                      <button
+                        onClick={() => onSelectCall(todo.callId)}
+                        style={{
+                          color: 'var(--accent)',
+                          fontWeight: 500,
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                        title={todo.callTitle}
+                      >
+                        {todo.callTitle}
+                      </button>
+                    </td>
+                    <td className="col-person">
+                      <input
+                        type="text"
+                        className="todo-inline-input"
+                        value={todo.assignee}
+                        onChange={e => onUpdateTodo(todo.callId, todo.id, { assignee: e.target.value })}
+                        aria-label={t.colAssignee}
+                      />
+                    </td>
+                    <td className="col-due">
+                      <DueDatePicker
+                        className="todo-inline-input"
+                        value={todo.dueDate}
+                        language={uiLanguage}
+                        onChange={dueDate => onUpdateTodo(todo.callId, todo.id, { dueDate })}
+                        aria-label={t.colDueDate}
+                      />
+                    </td>
+                    <td className="col-prio">
+                      <select
+                        className="todo-inline-input"
+                        value={todo.priority}
+                        onChange={e => onUpdateTodo(todo.callId, todo.id, { priority: e.target.value as ActionItem['priority'] })}
+                        aria-label={t.colPriority}
+                      >
+                        <option value="Hoch">{t.high}</option>
+                        <option value="Mittel">{t.medium}</option>
+                        <option value="Niedrig">{t.low}</option>
+                      </select>
+                    </td>
+                    <td className="col-actions">
+                      <button
+                        className="btn-icon"
+                        title={t.openTodo}
+                        onClick={() => setOpenTodo({ callId: todo.callId, todoId: todo.id })}
+                      >
+                        <ExpandIcon size={14} />
+                      </button>
+                      <button
+                        className="btn-icon"
+                        title={t.deleteTodo}
+                        onClick={() => onDeleteTodo(todo.callId, todo.id)}
+                      >
+                        <TrashIcon size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTodo && (
+        <TodoCardModal
+          item={activeTodo}
+          callTitle={activeTodo.callTitle}
+          uiLanguage={uiLanguage}
+          onChange={patch => onUpdateTodo(activeTodo.callId, activeTodo.id, patch)}
+          onClose={() => setOpenTodo(null)}
+          onDelete={() => {
+            onDeleteTodo(activeTodo.callId, activeTodo.id);
+            setOpenTodo(null);
+          }}
+          onOpenCall={() => {
+            setOpenTodo(null);
+            onSelectCall(activeTodo.callId);
+          }}
+        />
+      )}
     </div>
   );
 };

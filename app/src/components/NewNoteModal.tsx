@@ -70,7 +70,10 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
         assignee: t.assignee.trim() || unspecified,
         dueDate: t.dueDate.trim() || unspecified,
         priority: t.priority,
-        completed: false
+        completed: false,
+        status: 'open',
+        description: '',
+        checklist: []
       }));
 
     const today = new Date().toLocaleDateString(de ? 'de-DE' : 'en-US', {

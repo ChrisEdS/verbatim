@@ -239,7 +239,10 @@ ${JSON.stringify({
   const actionItems = mapped.actionItems.map((item, index) => ({
     ...item,
     id: opts.actionItems[index]?.id || item.id,
-    completed: opts.actionItems[index]?.completed ?? false
+    completed: opts.actionItems[index]?.completed ?? false,
+    status: opts.actionItems[index]?.status || item.status,
+    description: opts.actionItems[index]?.description || item.description,
+    checklist: opts.actionItems[index]?.checklist || item.checklist
   }));
 
   return { summary: mapped.summary, actionItems };
@@ -397,7 +400,10 @@ function mapStructuredOutput(json: GeminiStructuredOutput, unspecified: string):
       assignee: (item.assignee || unspecified).trim() || unspecified,
       dueDate: (item.dueDate || unspecified).trim() || unspecified,
       priority: normalizePriority(item.priority),
-      completed: false
+      completed: false,
+      status: 'open',
+      description: '',
+      checklist: []
     }));
 
   return { transcript, summary, actionItems };

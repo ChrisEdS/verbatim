@@ -6,6 +6,14 @@ export type MeetingTemplate = 'standard' | 'sales' | 'workshop' | 'one_on_one';
 
 export type SummaryFocus = 'balanced' | 'tech' | 'sales' | 'todos';
 
+export type TodoStatus = 'open' | 'in_progress' | 'done';
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
 export interface ActionItem {
   id: string;
   task: string;
@@ -13,6 +21,9 @@ export interface ActionItem {
   dueDate: string;
   priority: Priority;
   completed: boolean;
+  status?: TodoStatus;
+  description?: string;
+  checklist?: ChecklistItem[];
 }
 
 export interface TranscriptSegment {

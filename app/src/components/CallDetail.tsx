@@ -7,7 +7,9 @@ import { createTrelloBoardForCall, hasTrelloCredentials, TrelloError } from '../
 import { unspecifiedDueDate } from '../services/dates';
 import { firstParticipantName, formatParticipantList, participantLabels } from '../services/participants';
 import { readingMinutes, transcriptAsText } from '../services/textSearch';
+import { applyTodoPatch, mergeRegenActionItems } from '../services/todos';
 import { DueDatePicker } from './DueDatePicker';
+import { TodoCardModal } from './TodoCardModal';
 import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
 import { useInNoteSearch } from '../hooks/useInNoteSearch';
 import {
@@ -26,7 +28,8 @@ import {
   SalesforceIcon,
   TrashIcon,
   FileTextIcon,
-  RefreshIcon
+  RefreshIcon,
+  ExpandIcon
 } from './Icons';
 
 type DetailTab = 'thoughts' | 'transcript' | 'summary' | 'todos';
@@ -77,6 +80,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   const [newAssignee, setNewAssignee] = useState(firstParticipantName(call.participants, 'Nicht festgelegt'));
   const [newDueDate, setNewDueDate] = useState('');
   const [newPriority, setNewPriority] = useState<'Hoch' | 'Mittel' | 'Niedrig'>('Mittel');
+  const [openTodoId, setOpenTodoId] = useState<string | null>(null);
 
   // Audio playback ticker / real audio element
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -112,7 +116,9 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   // Toggle todo completion
   const handleToggleTodo = (todoId: string) => {
     const updatedActionItems = call.actionItems.map(item =>
-      item.id === todoId ? { ...item, completed: !item.completed } : item
+      item.id === todoId
+        ? applyTodoPatch(item, { completed: !item.completed, status: item.completed ? 'open' : 'done' })
+        : item
     );
     onUpdateCall({ ...call, actionItems: updatedActionItems });
   };
@@ -126,7 +132,10 @@ export const CallDetail: React.FC<CallDetailProps> = ({
       assignee: newAssignee || 'Nicht festgelegt',
       dueDate: newDueDate || unspecifiedDueDate(uiLanguage),
       priority: newPriority,
-      completed: false
+      completed: false,
+      status: 'open',
+      description: '',
+      checklist: []
     };
     onUpdateCall({ ...call, actionItems: [...call.actionItems, newTodo] });
     setNewTask('');
@@ -137,7 +146,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     onUpdateCall({
       ...call,
       actionItems: call.actionItems.map(item =>
-        item.id === todoId ? { ...item, ...patch } : item
+        item.id === todoId ? applyTodoPatch(item, patch) : item
       )
     });
   };
@@ -222,7 +231,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
       onUpdateCall({
         ...call,
         summary: result.summary,
-        actionItems: result.actionItems,
+        actionItems: mergeRegenActionItems(call.actionItems, result.actionItems),
         summaryFocus: focus
       });
       showNotification(t.updateSummaryDone);
@@ -1066,6 +1075,7 @@ ${todosStr}`;
                         value={item.task}
                         title={item.task}
                         onChange={e => handleUpdateTodo(item.id, { task: e.target.value })}
+                        onDoubleClick={() => setOpenTodoId(item.id)}
                       />
                     </td>
                     <td className="col-person">
@@ -1099,6 +1109,13 @@ ${todosStr}`;
                     <td className="col-actions">
                       <button
                         className="btn-icon"
+                        title={translations[uiLanguage].todos.openTodo}
+                        onClick={() => setOpenTodoId(item.id)}
+                      >
+                        <ExpandIcon size={14} />
+                      </button>
+                      <button
+                        className="btn-icon"
                         title={t.deleteTodo}
                         onClick={() => handleDeleteTodo(item.id)}
                       >
@@ -1112,6 +1129,20 @@ ${todosStr}`;
             </div>
           )}
         </div>
+      )}
+
+      {openTodoId && call.actionItems.find(item => item.id === openTodoId) && (
+        <TodoCardModal
+          item={call.actionItems.find(item => item.id === openTodoId)!}
+          callTitle={call.title}
+          uiLanguage={uiLanguage}
+          onChange={patch => handleUpdateTodo(openTodoId, patch)}
+          onClose={() => setOpenTodoId(null)}
+          onDelete={() => {
+            handleDeleteTodo(openTodoId);
+            setOpenTodoId(null);
+          }}
+        />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CallRecord, AppSettings, ActionItem, AppView } from './types';
 import { firstParticipantName, formatParticipantList, normalizeParticipants } from './services/participants';
+import { applyTodoPatch, normalizeCallTodos } from './services/todos';
 import { initialCalls } from './data/mockData';
 import { UiLanguage } from './data/translations';
 import { Sidebar } from './components/Sidebar';
@@ -59,7 +60,7 @@ export const App: React.FC = () => {
       try {
         const parsed: CallRecord[] = JSON.parse(saved);
         return parsed.map(c => {
-          c = { ...c, participants: normalizeParticipants(c.participants) };
+          c = normalizeCallTodos({ ...c, participants: normalizeParticipants(c.participants) });
           const isTest =
             c.title.toLowerCase().trim() === 'test' ||
             (c.summary?.executiveSummary && c.summary.executiveSummary.includes('operativen Meilensteine')) ||
@@ -88,13 +89,13 @@ export const App: React.FC = () => {
               ]
             };
           }
-          return c;
+          return normalizeCallTodos(c);
         });
       } catch (e) {
         console.error('Failed to parse saved calls', e);
       }
     }
-    return initialCalls;
+    return initialCalls.map(normalizeCallTodos);
   });
 
   useEffect(() => {
@@ -119,8 +120,9 @@ export const App: React.FC = () => {
   };
 
   const handleResetData = () => {
-    setCalls(initialCalls);
-    localStorage.setItem('call_summarizer_calls', JSON.stringify(initialCalls));
+    const reset = initialCalls.map(normalizeCallTodos);
+    setCalls(reset);
+    localStorage.setItem('call_summarizer_calls', JSON.stringify(reset));
   };
 
   const [currentView, setCurrentView] = useState<AppView>('home');
@@ -137,7 +139,7 @@ export const App: React.FC = () => {
   );
 
   const handleCallCreated = (newCall: CallRecord) => {
-    setCalls([newCall, ...calls]);
+    setCalls([normalizeCallTodos(newCall), ...calls]);
     setSelectedCallId(newCall.id);
     setCurrentView('dashboard');
   };
@@ -169,7 +171,7 @@ export const App: React.FC = () => {
           actionItems: c.actionItems.map(item => {
             if (item.id !== todoId) return item;
             const next = typeof patch === 'function' ? patch(item) : patch;
-            return { ...item, ...next };
+            return applyTodoPatch(item, next);
           })
         };
       })
@@ -177,7 +179,10 @@ export const App: React.FC = () => {
   };
 
   const handleToggleTodo = (callId: string, todoId: string) => {
-    handleUpdateTodo(callId, todoId, item => ({ completed: !item.completed }));
+    handleUpdateTodo(callId, todoId, item => ({
+      completed: !item.completed,
+      status: item.completed ? 'open' : 'done'
+    }));
   };
 
   const handleDeleteTodo = (callId: string, todoId: string) => {
