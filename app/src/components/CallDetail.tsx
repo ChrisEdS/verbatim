@@ -1,5 +1,5 @@
-import React, { useMemo, useState, useEffect } from 'react';
-import { AppSettings, CallRecord, ActionItem, SummaryData } from '../types';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { AppSettings, CallRecord, ActionItem, SummaryData, SummaryFocus } from '../types';
 import { UiLanguage, translations } from '../data/translations';
 import { analyzeCallWithGemini, GeminiError, translateCallWithGemini } from '../services/gemini';
 import { buildSharedNote, MAILTO_SAFE_LENGTH, mailtoUrl } from '../services/share';
@@ -53,6 +53,9 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   const [activeTab, setActiveTab] = useState<DetailTab>('summary');
   const [editingSection, setEditingSection] = useState<SummarySection | null>(null);
   const [isUpdatingSummary, setIsUpdatingSummary] = useState(false);
+  const [focusMenuOpen, setFocusMenuOpen] = useState(false);
+  const [focusHint, setFocusHint] = useState('');
+  const focusMenuRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [activeLanguage, setActiveLanguage] = useState<'de' | 'en'>(call.language);
@@ -65,6 +68,8 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
   const [trelloBusy, setTrelloBusy] = useState(false);
+  const [salesforceOpen, setSalesforceOpen] = useState(false);
+  const [salesforceDraft, setSalesforceDraft] = useState('');
 
   // New todo inputs
   const [isAddingTodo, setIsAddingTodo] = useState(false);
@@ -164,14 +169,41 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     });
   };
 
-  const handleUpdateSummary = async () => {
+  useEffect(() => {
+    if (!focusMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!focusMenuRef.current?.contains(event.target as Node)) {
+        setFocusMenuOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFocusMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [focusMenuOpen]);
+
+  const openSummaryFocusMenu = () => {
+    if (isUpdatingSummary) return;
+    if (!transcriptAsText(call.transcript)) {
+      showNotification(t.updateSummaryEmpty);
+      return;
+    }
+    setFocusMenuOpen(open => !open);
+  };
+
+  const handleUpdateSummary = async (focus: SummaryFocus) => {
     const transcriptText = transcriptAsText(call.transcript);
     if (!transcriptText) {
       showNotification(t.updateSummaryEmpty);
       return;
     }
-    if (!window.confirm(t.updateSummaryConfirm)) return;
 
+    setFocusMenuOpen(false);
     setIsUpdatingSummary(true);
     try {
       const result = await analyzeCallWithGemini({
@@ -183,12 +215,15 @@ export const CallDetail: React.FC<CallDetailProps> = ({
         callDate: call.date,
         transcriptText,
         privateNotes: call.notes,
-        skipTranscript: true
+        skipTranscript: true,
+        focus,
+        focusHint
       });
       onUpdateCall({
         ...call,
         summary: result.summary,
-        actionItems: result.actionItems
+        actionItems: result.actionItems,
+        summaryFocus: focus
       });
       showNotification(t.updateSummaryDone);
     } catch (err) {
@@ -339,11 +374,30 @@ ${questionsStr}
 ${todosStr}`;
   };
 
-  const technicalSummaryText = getSalesforceSummaryText();
+  const openSalesforceNote = () => {
+    setSalesforceDraft(getSalesforceSummaryText());
+    setSalesforceOpen(true);
+  };
 
-  const handleCopySalesforce = () => {
-    navigator.clipboard?.writeText(technicalSummaryText);
-    showNotification('Technische Summary für Salesforce in die Zwischenablage kopiert!');
+  const saveSalesforceNote = () => {
+    onUpdateCall({
+      ...call,
+      summary: {
+        ...call.summary,
+        technicalSummary: salesforceDraft
+      }
+    });
+  };
+
+  const handleSaveSalesforce = () => {
+    saveSalesforceNote();
+    showNotification(t.salesforceSaved);
+  };
+
+  const handleCopySalesforce = async () => {
+    saveSalesforceNote();
+    await navigator.clipboard?.writeText(salesforceDraft);
+    showNotification(t.salesforceCopied);
   };
 
   const showNotification = (msg: string) => {
@@ -401,6 +455,33 @@ ${todosStr}`;
 
   return (
     <div>
+      {salesforceOpen && (
+        <div className="modal-overlay" onClick={() => setSalesforceOpen(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 640 }}>
+            <div className="modal-header">
+              <h2 className="modal-title">{t.salesforceTitle}</h2>
+              <button className="btn-icon" onClick={() => setSalesforceOpen(false)}>✕</button>
+            </div>
+            <p className="sf-note-hint">{t.salesforceBodyHint}</p>
+            <textarea
+              rows={14}
+              style={{ width: '100%', marginTop: '0.85rem', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}
+              value={salesforceDraft}
+              onChange={e => setSalesforceDraft(e.target.value)}
+              aria-label={t.salesforceTitle}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem' }}>
+              <button className="btn-secondary" onClick={() => setSalesforceOpen(false)}>{t.cancel}</button>
+              <button className="btn-secondary" onClick={handleSaveSalesforce}>{t.salesforceSave}</button>
+              <button className="btn-primary" onClick={() => void handleCopySalesforce()}>
+                <CopyIcon size={16} />
+                <span>{t.salesforceCopy}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {emailOpen && (
         <div className="modal-overlay" onClick={() => setEmailOpen(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 560 }}>
@@ -487,54 +568,71 @@ ${todosStr}`;
           </div>
 
           <div className="detail-actions">
-            <select
-              value={activeLanguage}
-              onChange={e => handleLanguageChange(e.target.value as 'de' | 'en')}
-              disabled={isTranslating}
-              style={{ height: 36 }}
-              title={t.summaryLangLabel}
-            >
-              <option value="de">Deutsch (DE)</option>
-              <option value="en">English (EN)</option>
-            </select>
-            {isTranslating && (
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                {uiLanguage === 'en' ? 'Translating…' : 'Übersetze…'}
-              </span>
-            )}
+            <div className="action-group">
+              <span className="action-group-label">{t.actionGroupLanguage}</span>
+              <div className="action-group-buttons">
+                <select
+                  value={activeLanguage}
+                  onChange={e => handleLanguageChange(e.target.value as 'de' | 'en')}
+                  disabled={isTranslating}
+                  title={t.summaryLangLabel}
+                  aria-label={t.actionGroupLanguage}
+                >
+                  <option value="de">Deutsch (DE)</option>
+                  <option value="en">English (EN)</option>
+                </select>
+                {isTranslating && (
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    {uiLanguage === 'en' ? 'Translating…' : 'Übersetze…'}
+                  </span>
+                )}
+              </div>
+            </div>
 
-            <button className="btn-secondary" onClick={handleCopyNote} title={t.copyNote}>
-              <CopyIcon size={16} />
-              <span>{t.copyNote}</span>
-            </button>
+            <div className="action-group">
+              <span className="action-group-label">{t.actionGroupShare}</span>
+              <div className="action-group-buttons">
+                <button className="btn-secondary" onClick={handleCopyNote} title={t.copyNoteHint}>
+                  <CopyIcon size={16} />
+                  <span>{t.copyNote}</span>
+                </button>
+                <button className="btn-secondary" onClick={handleOpenEmailDraft} title={t.emailHint}>
+                  <ShareIcon size={16} />
+                  <span>{t.emailText}</span>
+                </button>
+              </div>
+            </div>
 
-            <button className="btn-secondary" onClick={handleOpenEmailDraft} title={t.emailText}>
-              <ShareIcon size={16} />
-              <span>{t.emailText}</span>
-            </button>
+            <div className="action-group">
+              <span className="action-group-label">{t.actionGroupExport}</span>
+              <div className="action-group-buttons">
+                <button className="btn-secondary" onClick={handleExportMarkdown} title={t.markdownHint}>
+                  <DownloadIcon size={16} />
+                  <span>{t.markdown}</span>
+                </button>
+                <button className="btn-secondary" onClick={handlePrintPDF} title={t.pdfHint}>
+                  <span>{t.pdf}</span>
+                </button>
+              </div>
+            </div>
 
-            <button className="btn-secondary" onClick={handleExportMarkdown} title={t.markdown}>
-              <DownloadIcon size={16} />
-              <span>{t.markdown}</span>
-            </button>
-
-            <button className="btn-secondary" onClick={handlePrintPDF} title={t.pdf}>
-              <span>{t.pdf}</span>
-            </button>
-
-            <button
-              className="btn-secondary"
-              onClick={handleTrello}
-              disabled={trelloBusy}
-              title={t.trelloBoard}
-            >
-              <span>{call.trelloBoardUrl ? (uiLanguage === 'en' ? 'Open Trello' : 'Trello öffnen') : t.trelloBoard}</span>
-            </button>
-
-            <button className="btn-secondary" onClick={handleCopySalesforce} title="Technische Summary für Salesforce kopieren">
-              <SalesforceIcon size={16} style={{ color: '#00a1e0' }} />
-              <span>{t.salesforcePost}</span>
-            </button>
+            <div className="action-group">
+              <span className="action-group-label">{t.actionGroupCrm}</span>
+              <div className="action-group-buttons">
+                <button
+                  className="btn-secondary"
+                  onClick={handleTrello}
+                  disabled={trelloBusy}
+                  title={t.trelloHint}
+                >
+                  <span>{call.trelloBoardUrl ? (uiLanguage === 'en' ? 'Open Trello' : 'Trello öffnen') : t.trelloBoard}</span>
+                </button>
+                <button className="btn-secondary" onClick={openSalesforceNote} title={t.salesforceHint}>
+                  <SalesforceIcon size={16} style={{ color: '#00a1e0' }} />
+                  <span>{t.salesforcePost}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -700,15 +798,49 @@ ${todosStr}`;
               <button type="button" className="btn-icon" onClick={handleCopySummary} title={t.copySummary}>
                 <CopyIcon size={16} />
               </button>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={handleUpdateSummary}
-                disabled={isUpdatingSummary}
-                title={isUpdatingSummary ? t.updateSummaryBusy : t.updateSummary}
-              >
-                <RefreshIcon size={16} />
-              </button>
+              <div className="summary-focus-wrap" ref={focusMenuRef}>
+                <button
+                  type="button"
+                  className={`btn-icon ${focusMenuOpen ? 'is-open' : ''}`}
+                  onClick={openSummaryFocusMenu}
+                  disabled={isUpdatingSummary}
+                  title={isUpdatingSummary ? t.updateSummaryBusy : t.updateSummary}
+                  aria-expanded={focusMenuOpen}
+                  aria-haspopup="menu"
+                >
+                  <RefreshIcon size={16} />
+                </button>
+                {focusMenuOpen && (
+                  <div className="summary-focus-menu" role="menu">
+                    <strong>{t.updateSummaryFocusTitle}</strong>
+                    <p>{t.updateSummaryFocusHint}</p>
+                    {([
+                      ['balanced', t.focusBalanced, t.focusBalancedHint],
+                      ['tech', t.focusTech, t.focusTechHint],
+                      ['sales', t.focusSales, t.focusSalesHint],
+                      ['todos', t.focusTodos, t.focusTodosHint]
+                    ] as Array<[SummaryFocus, string, string]>).map(([id, label, hint]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="menuitem"
+                        className={call.summaryFocus === id ? 'is-active' : ''}
+                        onClick={() => void handleUpdateSummary(id)}
+                      >
+                        <span>{label}</span>
+                        <small>{hint}</small>
+                      </button>
+                    ))}
+                    <input
+                      type="text"
+                      value={focusHint}
+                      onChange={e => setFocusHint(e.target.value)}
+                      placeholder={t.focusCustomPlaceholder}
+                      aria-label={t.focusCustomPlaceholder}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CallRecord } from '../types';
-import { SearchIcon, ClockIcon, CheckCircleIcon, SparklesIcon, TrashIcon } from './Icons';
+import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
 import { formatParticipant } from '../services/participants';
 
@@ -77,14 +77,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="metric-value" style={{ color: openTodosCount > 0 ? 'var(--warning)' : 'var(--success)' }}>
             {openTodosCount} / {calls.reduce((acc, c) => acc + c.actionItems.length, 0)}
           </div>
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-label">
-            <span>KI-Modell & Provider</span>
-            <SparklesIcon size={16} />
-          </div>
-          <div className="metric-value" style={{ fontSize: '1.1rem' }}>Gemini 1.5 Pro</div>
         </div>
       </div>
 

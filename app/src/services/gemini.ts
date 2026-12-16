@@ -1,6 +1,17 @@
 import { DEFAULT_GEMINI_MODEL } from '../data/geminiModels';
 import { dictionaryHint, loadDictionary } from './dictation';
-import { ActionItem, DictationCleanup, DictationTone, Priority, SummaryData, TranscriptSegment } from '../types';
+import { ActionItem, DictationCleanup, DictationTone, Priority, SummaryData, SummaryFocus, TranscriptSegment } from '../types';
+
+const SUMMARY_FOCUS_INSTRUCTIONS: Record<SummaryFocus, string> = {
+  balanced:
+    'Cover the meeting evenly: short summary, topics, decisions, risks, and action items.',
+  tech:
+    'Put extra focus on technical content: architecture, stack, implementation, interfaces, technical risks, and engineering next steps. Put the extra depth in technicalSummary. Still extract real action items.',
+  sales:
+    'Put extra focus on commercial content: customer needs, objections, buying signals, stakeholders, commercial next steps, and CRM-relevant facts. technicalSummary may be a Salesforce-style brief.',
+  todos:
+    'Put extra focus on executable work: extract every real task with owner, due date, and priority. nextSteps must be concrete and assignable. Keep the executive summary short.'
+};
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const MAX_INLINE_BYTES = 15 * 1024 * 1024;
@@ -83,6 +94,8 @@ export async function analyzeCallWithGemini(opts: {
   transcriptText?: string;
   privateNotes?: string;
   skipTranscript?: boolean;
+  focus?: SummaryFocus;
+  focusHint?: string;
 }): Promise<GeminiCallResult> {
   if (!opts.audio && !opts.transcriptText?.trim()) {
     throw new GeminiError('Es fehlt Audio oder Transkript-Text für die Analyse.');
@@ -117,6 +130,8 @@ Rules:
 - startTime and endTime are seconds from the start of the call (numbers).
 - Speaker names should match known participants when possible: ${knownParticipants}.
 - Meeting title: ${opts.title}
+- Rewrite focus: ${SUMMARY_FOCUS_INSTRUCTIONS[opts.focus || 'balanced']}
+${opts.focusHint?.trim() ? `- Additional focus from the user (do not invent facts to satisfy it): ${opts.focusHint.trim()}` : ''}
 ${dictionaryTerms ? `- Prefer these spellings for names and jargon: ${dictionaryTerms}.` : ''}
 ${opts.skipTranscript ? '- Do NOT return a transcript array; return "transcript": [].' : ''}
 ${opts.transcriptText?.trim() ? `\nExisting transcript / spoken text:\n${opts.transcriptText.trim()}` : ''}

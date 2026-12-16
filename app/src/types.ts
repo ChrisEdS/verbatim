@@ -4,6 +4,8 @@ export type UiLanguage = 'de' | 'en';
 
 export type MeetingTemplate = 'standard' | 'sales' | 'workshop' | 'one_on_one';
 
+export type SummaryFocus = 'balanced' | 'tech' | 'sales' | 'todos';
+
 export interface ActionItem {
   id: string;
   task: string;
@@ -50,6 +52,7 @@ export interface CallRecord {
   audioDurationFormatted?: string;
   audioUrl?: string;
   template?: MeetingTemplate;
+  summaryFocus?: SummaryFocus;
   trelloBoardUrl?: string;
 }
 
