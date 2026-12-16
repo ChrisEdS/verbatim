@@ -17,6 +17,18 @@ The app lives in `app/` (React 18, TypeScript, Vite).
 
 AI runs through the **local Gemini CLI** (dev/preview server) or optionally a Gemini API key (`x-goog-api-key`). OpenAI and Anthropic keys are no longer available in Settings.
 
+## Screenshots
+
+Sample data in the screenshots is fictional demo content shipped with the app.
+
+![Dashboard with sample meeting cards, metrics, and search](docs/screenshots/dashboard.png)
+
+![Call detail with AI summary, topics, and decisions](docs/screenshots/call-detail.png)
+
+![Dictation home with consent notice and voice profile](docs/screenshots/dictation.png)
+
+![New Call modal for upload, live recording, or transcript import](docs/screenshots/new-call.png)
+
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 20 (CI uses Node 20)
