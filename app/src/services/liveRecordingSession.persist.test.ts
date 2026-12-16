@@ -1,38 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const openMicStream = vi.fn();
-const createRecorder = vi.fn();
-const startSpeechRecognition = vi.fn(() => ({ stop: vi.fn(), abort: vi.fn() }));
-const stopRecorderWithBlob = vi.fn();
-const stopTracks = vi.fn();
-const pauseRecorder = vi.fn();
-const resumeRecorder = vi.fn();
-const saveRecord = vi.fn(async () => undefined);
-const loadRecord = vi.fn();
-const deleteAudioBlob = vi.fn(async () => undefined);
-
 vi.mock('./mediaCapture', () => ({
-  openMicStream: (...args: unknown[]) => openMicStream(...args),
-  createRecorder: (...args: unknown[]) => createRecorder(...args),
-  startSpeechRecognition: (...args: unknown[]) => startSpeechRecognition(...args),
-  stopRecorderWithBlob: (...args: unknown[]) => stopRecorderWithBlob(...args),
-  stopTracks: (...args: unknown[]) => stopTracks(...args),
-  pauseRecorder: (...args: unknown[]) => pauseRecorder(...args),
-  resumeRecorder: (...args: unknown[]) => resumeRecorder(...args)
+  openMicStream: vi.fn(),
+  createRecorder: vi.fn(),
+  startSpeechRecognition: vi.fn(() => ({ stop: vi.fn(), abort: vi.fn() })),
+  stopRecorderWithBlob: vi.fn(),
+  stopTracks: vi.fn(),
+  pauseRecorder: vi.fn(),
+  resumeRecorder: vi.fn()
 }));
 
 vi.mock('./dictationAudio', () => ({
-  saveRecord: (...args: unknown[]) => saveRecord(...args),
-  loadRecord: (...args: unknown[]) => loadRecord(...args),
-  deleteAudioBlob: (...args: unknown[]) => deleteAudioBlob(...args)
+  saveRecord: vi.fn(async () => undefined),
+  loadRecord: vi.fn(),
+  deleteAudioBlob: vi.fn(async () => undefined)
 }));
 
+import { createRecorder, openMicStream } from './mediaCapture';
+import { loadRecord } from './dictationAudio';
 import {
   clearLiveRecording,
   getLiveSnapshot,
   hydrateLiveRecording,
   startLiveSession
 } from './liveRecordingSession';
+
+const mockedOpenMic = vi.mocked(openMicStream);
+const mockedCreateRecorder = vi.mocked(createRecorder);
+const mockedLoadRecord = vi.mocked(loadRecord);
 
 describe('live recording session persistence', () => {
   beforeEach(async () => {
@@ -42,7 +37,7 @@ describe('live recording session persistence', () => {
 
   it('keeps a restored blob when the microphone is denied', async () => {
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' });
-    loadRecord.mockResolvedValue({
+    mockedLoadRecord.mockResolvedValue({
       blob,
       mimeType: 'audio/webm',
       elapsedSec: 12,
@@ -58,7 +53,7 @@ describe('live recording session persistence', () => {
     const urlBefore = restored.objectUrl;
     expect(urlBefore).toBeTruthy();
 
-    openMicStream.mockRejectedValue(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+    mockedOpenMic.mockRejectedValue(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
 
     await expect(startLiveSession({ lang: 'de' })).rejects.toThrow('Permission denied');
 
@@ -67,6 +62,6 @@ describe('live recording session persistence', () => {
     expect(after.blob).toBe(blob);
     expect(after.objectUrl).toBe(urlBefore);
     expect(after.transcript).toBe('keep me');
-    expect(createRecorder).not.toHaveBeenCalled();
+    expect(mockedCreateRecorder).not.toHaveBeenCalled();
   });
 });
