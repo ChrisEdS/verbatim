@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CallRecord, AppSettings } from './types';
+import { CallRecord, AppSettings, ActionItem } from './types';
 import { initialCalls } from './data/mockData';
 import { UiLanguage } from './data/translations';
 import { Navbar } from './components/Navbar';
@@ -151,18 +151,38 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleToggleTodo = (callId: string, todoId: string) => {
+  const handleUpdateTodo = (
+    callId: string,
+    todoId: string,
+    patch: Partial<ActionItem> | ((item: ActionItem) => Partial<ActionItem>)
+  ) => {
     setCalls(prevCalls =>
       prevCalls.map(c => {
-        if (c.id === callId) {
-          return {
-            ...c,
-            actionItems: c.actionItems.map(item =>
-              item.id === todoId ? { ...item, completed: !item.completed } : item
-            )
-          };
-        }
-        return c;
+        if (c.id !== callId) return c;
+        return {
+          ...c,
+          actionItems: c.actionItems.map(item => {
+            if (item.id !== todoId) return item;
+            const next = typeof patch === 'function' ? patch(item) : patch;
+            return { ...item, ...next };
+          })
+        };
+      })
+    );
+  };
+
+  const handleToggleTodo = (callId: string, todoId: string) => {
+    handleUpdateTodo(callId, todoId, item => ({ completed: !item.completed }));
+  };
+
+  const handleDeleteTodo = (callId: string, todoId: string) => {
+    setCalls(prevCalls =>
+      prevCalls.map(c => {
+        if (c.id !== callId) return c;
+        return {
+          ...c,
+          actionItems: c.actionItems.filter(item => item.id !== todoId)
+        };
       })
     );
   };
@@ -208,6 +228,8 @@ export const App: React.FC = () => {
           <AllTodosView
             calls={calls}
             onToggleTodo={handleToggleTodo}
+            onUpdateTodo={handleUpdateTodo}
+            onDeleteTodo={handleDeleteTodo}
             onSelectCall={(id) => setSelectedCallId(id)}
             uiLanguage={uiLanguage}
           />
@@ -229,6 +251,7 @@ export const App: React.FC = () => {
         onClose={() => setIsModalOpen(false)}
         onRequestOpen={() => setIsModalOpen(true)}
         onCallCreated={handleCallCreated}
+        onUpdateSettings={patch => handleSaveSettings({ ...settings, ...patch })}
         settings={settings}
         uiLanguage={uiLanguage}
       />

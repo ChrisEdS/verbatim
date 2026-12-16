@@ -4,6 +4,7 @@ import { SettingsIcon, SparklesIcon, CheckCircleIcon, MonitorIcon, CopyIcon, Sun
 import { UiLanguage, translations } from '../data/translations';
 import { GeminiCliStatus, getGeminiCliStatus } from '../services/gemini';
 import { trelloAuthorizeUrl } from '../services/trello';
+import { GeminiModelSelect } from './GeminiModelSelect';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -150,15 +151,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={e => setFormData({ ...formData, geminiApiKey: e.target.value })}
                 />
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, margin: '0.5rem 0 0.2rem' }}>
-                  Gemini-Modell
+                  Gemini-Modell (CLI)
                 </label>
-                <input
-                  type="text"
-                  placeholder="gemini-3.1-flash-lite"
-                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
-                  value={formData.geminiModel || ''}
-                  onChange={e => setFormData({ ...formData, geminiModel: e.target.value })}
+                <GeminiModelSelect
+                  value={formData.geminiModel}
+                  uiLanguage={uiLanguage}
+                  onChange={geminiModel => {
+                    const next = { ...formData, geminiModel };
+                    setFormData(next);
+                    onSaveSettings(next);
+                  }}
                 />
+                <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', margin: '0.3rem 0 0' }}>
+                  {uiLanguage === 'en'
+                    ? 'Used by the local Gemini CLI (`gemini -m …`). If a model is out of quota, the app tries a fallback.'
+                    : 'Wird von der lokalen Gemini CLI genutzt (`gemini -m …`). Bei Quota weicht die App auf ein Fallback aus.'}
+                </p>
               </div>
 
               <div style={{ padding: '0.5rem' }}>

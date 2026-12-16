@@ -21,12 +21,6 @@ export function buildSharedNote(call: CallRecord, lang: 'de' | 'en' = 'de'): Sha
   }
   lines.push('');
 
-  if (call.notes?.trim()) {
-    lines.push(lang === 'de' ? 'Notizen' : 'Notes');
-    lines.push(call.notes.trim());
-    lines.push('');
-  }
-
   if (call.summary.executiveSummary.trim()) {
     lines.push(lang === 'de' ? 'Kurzfassung' : 'Summary');
     lines.push(call.summary.executiveSummary.trim());
@@ -76,11 +70,6 @@ function toMarkdown(call: CallRecord, lang: 'de' | 'en'): string {
     parts.push(`**${lang === 'de' ? 'Teilnehmer' : 'Participants'}:** ${call.participants.join(', ')}`);
   }
   parts.push('');
-  if (call.notes?.trim()) {
-    parts.push(lang === 'de' ? '## Notizen' : '## Notes');
-    parts.push(call.notes.trim());
-    parts.push('');
-  }
   if (call.summary.executiveSummary.trim()) {
     parts.push(lang === 'de' ? '## Kurzfassung' : '## Summary');
     parts.push(call.summary.executiveSummary.trim());

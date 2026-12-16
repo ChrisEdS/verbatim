@@ -1,4 +1,5 @@
 import { CallRecord } from '../types';
+import { parseDueDate } from './dates';
 import { buildSharedNote } from './share';
 
 const TRELLO_API = 'https://api.trello.com/1';
@@ -71,7 +72,7 @@ export async function createTrelloBoardForCall(
         lang === 'de' ? `Priorität: ${item.priority}` : `Priority: ${item.priority}`,
         item.dueDate ? (lang === 'de' ? `Fällig: ${item.dueDate}` : `Due: ${item.dueDate}`) : '',
         '',
-        call.summary.executiveSummary || call.notes || ''
+        call.summary.executiveSummary || ''
       ].filter(Boolean).join('\n'),
       ...(due ? { due } : {})
     }, key, tok);
@@ -94,50 +95,3 @@ async function trelloPost<T>(path: string, fields: Record<string, string>, key: 
   return response.json() as Promise<T>;
 }
 
-function parseDueDate(value: string): string | null {
-  const raw = (value || '').trim();
-  if (!raw || /^nicht festgelegt$/i.test(raw) || /^not specified$/i.test(raw)) {
-    return null;
-  }
-
-  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) {
-    return new Date(`${iso[1]}-${iso[2]}-${iso[3]}T12:00:00`).toISOString();
-  }
-
-  const de = raw.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/);
-  if (de) {
-    const day = de[1].padStart(2, '0');
-    const month = de[2].padStart(2, '0');
-    return new Date(`${de[3]}-${month}-${day}T12:00:00`).toISOString();
-  }
-
-  const months: Record<string, string> = {
-    januar: '01', january: '01',
-    februar: '02', february: '02',
-    märz: '03', marz: '03', march: '03',
-    april: '04',
-    mai: '05', may: '05',
-    juni: '06', june: '06',
-    juli: '07', july: '07',
-    august: '08',
-    september: '09',
-    oktober: '10', october: '10',
-    november: '11',
-    dezember: '12', december: '12'
-  };
-  const named = raw.match(/^(\d{1,2})\.\s*([A-Za-zäöüÄÖÜ]+)\s+(\d{4})/);
-  if (named) {
-    const month = months[named[2].toLowerCase()];
-    if (month) {
-      const day = named[1].padStart(2, '0');
-      return new Date(`${named[3]}-${month}-${day}T12:00:00`).toISOString();
-    }
-  }
-
-  const parsed = Date.parse(raw);
-  if (!Number.isNaN(parsed)) {
-    return new Date(parsed).toISOString();
-  }
-  return null;
-}

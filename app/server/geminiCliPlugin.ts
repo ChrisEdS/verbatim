@@ -5,8 +5,10 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
-const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
-const FALLBACK_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro', 'gemini-3.1-pro-preview'];
+import { DEFAULT_GEMINI_MODEL, GEMINI_CLI_MODELS } from '../src/data/geminiModels';
+
+const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
+const FALLBACK_MODELS = GEMINI_CLI_MODELS.map(model => model.id);
 const MAX_BODY_BYTES = 18 * 1024 * 1024;
 
 type GenerateBody = {

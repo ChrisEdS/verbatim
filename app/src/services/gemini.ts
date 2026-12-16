@@ -1,6 +1,7 @@
+import { DEFAULT_GEMINI_MODEL } from '../data/geminiModels';
 import { ActionItem, Priority, SummaryData, TranscriptSegment } from '../types';
 
-const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
+const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const MAX_INLINE_BYTES = 15 * 1024 * 1024;
 
 export interface GeminiCliStatus {
@@ -79,6 +80,7 @@ export async function analyzeCallWithGemini(opts: {
   callDate: string;
   audio?: { mimeType: string; base64: string };
   transcriptText?: string;
+  privateNotes?: string;
   skipTranscript?: boolean;
 }): Promise<GeminiCallResult> {
   if (!opts.audio && !opts.transcriptText?.trim()) {
@@ -115,6 +117,13 @@ Rules:
 - Meeting title: ${opts.title}
 ${opts.skipTranscript ? '- Do NOT return a transcript array; return "transcript": [].' : ''}
 ${opts.transcriptText?.trim() ? `\nExisting transcript / spoken text:\n${opts.transcriptText.trim()}` : ''}
+${opts.privateNotes?.trim() ? `
+Private user notes ("My thoughts"). Use them as extra context for the summary, decisions, next steps, and action items. They are not spoken dialogue:
+- Do not put them in the transcript.
+- Do not quote them as something that was said.
+- Do not rewrite or return the notes themselves.
+
+${opts.privateNotes.trim()}` : ''}
 ${opts.audio ? '\nThe attached media is the meeting recording. Transcribe it with speaker labels and timestamps, then summarize.' : ''}`;
 
   const json = await generateStructuredJson(opts.apiKey, opts.model, prompt, opts.audio);

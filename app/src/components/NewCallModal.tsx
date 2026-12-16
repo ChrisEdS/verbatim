@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { CallRecord, AppSettings, TranscriptSegment } from '../types';
+import { GeminiModelSelect } from './GeminiModelSelect';
 import { UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
+import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
+import { useInNoteSearch } from '../hooks/useInNoteSearch';
 import { UiLanguage, translations } from '../data/translations';
 import { analyzeCallWithGemini, fileToInlinePart, GeminiCliStatus, GeminiError, getGeminiCliStatus } from '../services/gemini';
 
@@ -9,6 +12,7 @@ interface NewCallModalProps {
   onClose: () => void;
   onRequestOpen?: () => void;
   onCallCreated: (newCall: CallRecord) => void;
+  onUpdateSettings?: (patch: Partial<AppSettings>) => void;
   settings?: AppSettings;
   uiLanguage?: UiLanguage;
 }
@@ -18,6 +22,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   onClose,
   onRequestOpen,
   onCallCreated,
+  onUpdateSettings,
   settings,
   uiLanguage = 'de'
 }) => {
@@ -41,6 +46,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null);
   const [liveTranscript, setLiveTranscript] = useState<string>('');
   const [recordedTranscriptInput, setRecordedTranscriptInput] = useState<string>('');
+  const [privateNotes, setPrivateNotes] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
 
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -65,6 +71,12 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   }, [isOpen]);
 
   const cliReady = Boolean(cliStatus?.authenticated || settings?.geminiApiKey?.trim());
+  const liveSources = useMemo(() => [liveTranscript], [liveTranscript]);
+  const liveSearch = useInNoteSearch({
+    enabled: isOpen && activeTab === 'record' && (isRecording || Boolean(liveTranscript)),
+    sources: liveSources,
+    snapshotOnOpen: true
+  });
 
   // Live recording timer
   useEffect(() => {
@@ -438,6 +450,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         callDate,
         audio: audioPart,
         transcriptText,
+        privateNotes,
         skipTranscript: Boolean(parsedTranscript && parsedTranscript.length > 0)
       });
 
@@ -470,7 +483,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         status: 'ready',
         summary: result.summary,
         actionItems: result.actionItems,
-        transcript: finalTranscript
+        transcript: finalTranscript,
+        notes: privateNotes.trim() || undefined
       };
 
       setIsProcessing(false);
@@ -654,29 +668,41 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                       {formatTime(recordSeconds)}
                     </div>
 
-                    {liveTranscript ? (
-                      <div style={{
-                        textAlign: 'left',
-                        maxHeight: '100px',
-                        overflowY: 'auto',
-                        background: 'var(--bg-tertiary)',
-                        border: '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-sm)',
-                        padding: '0.6rem',
-                        fontSize: '0.825rem',
-                        color: 'var(--text-primary)',
-                        marginBottom: '1rem'
-                      }}>
-                        <strong style={{ color: 'var(--accent)', display: 'block', fontSize: '0.75rem', marginBottom: '0.25rem' }}>
-                          ● Live-Spracherkennung aktiv:
-                        </strong>
-                        "{liveTranscript}"
+                    <div className="live-note-grid">
+                      <div className="live-transcript-pane">
+                        <div className="live-pane-header">
+                          <strong>{t.liveTranscript}</strong>
+                          <InNoteSearchBar search={liveSearch} placeholder={t.liveSearchPlaceholder} />
+                        </div>
+                        {liveTranscript ? (
+                          <p className="live-transcript-text">
+                            <HighlightedText
+                              text={liveTranscript}
+                              sourceIndex={0}
+                              matches={liveSearch.matches}
+                              activeIndex={liveSearch.activeIndex}
+                            />
+                          </p>
+                        ) : (
+                          <p className="live-transcript-empty">
+                            {uiLanguage === 'en'
+                              ? 'Speak into your microphone. Words appear here as they are heard.'
+                              : 'Sprich jetzt in dein Mikrofon. Deine Worte erscheinen hier in Echtzeit.'}
+                          </p>
+                        )}
                       </div>
-                    ) : (
-                      <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
-                        Sprich jetzt in dein Mikrofon. Deine Worte werden in Echtzeit mitgeschnitten.
-                      </p>
-                    )}
+                      <div className="live-thoughts-pane">
+                        <strong>{t.liveThoughts}</strong>
+                        <textarea
+                          className="live-thoughts-input"
+                          rows={5}
+                          placeholder={t.liveThoughtsPlaceholder}
+                          value={privateNotes}
+                          onChange={e => setPrivateNotes(e.target.value)}
+                          onClick={e => e.stopPropagation()}
+                        />
+                      </div>
+                    </div>
 
                     <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                       <button
@@ -703,6 +729,18 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                     <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
                       Nimmt echtes Audio via MediaRecorder auf & transkribiert live im Browser.
                     </p>
+                    {!recordedAudioUrl && (
+                      <div className="live-thoughts-pane" style={{ marginBottom: '0.85rem', minHeight: 0, textAlign: 'left' }}>
+                        <strong>{t.liveThoughts}</strong>
+                        <textarea
+                          className="live-thoughts-input"
+                          rows={3}
+                          placeholder={t.liveThoughtsPlaceholder}
+                          value={privateNotes}
+                          onChange={e => setPrivateNotes(e.target.value)}
+                        />
+                      </div>
+                    )}
 
                     {recordedAudioUrl && (
                       <div style={{ marginBottom: '0.75rem' }}>
@@ -730,6 +768,16 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                             placeholder="Transkript der Aufnahme (z. B. 'Test Test Test')..."
                             value={recordedTranscriptInput}
                             onChange={e => setRecordedTranscriptInput(e.target.value)}
+                          />
+                          <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)', margin: '0.75rem 0 0.25rem' }}>
+                            {t.liveThoughts}
+                          </label>
+                          <textarea
+                            rows={3}
+                            className="live-thoughts-input"
+                            placeholder={t.liveThoughtsPlaceholder}
+                            value={privateNotes}
+                            onChange={e => setPrivateNotes(e.target.value)}
                           />
                         </div>
                       </div>
@@ -847,12 +895,19 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
               <div className="modal-footer">
                 <span className="modal-footer-meta">
                   <SparklesIcon size={14} style={{ color: 'var(--accent)' }} />
-                  {uiLanguage === 'en' ? 'Provider:' : 'KI-Provider:'}{' '}
-                  <strong>
-                    {cliReady
-                      ? (settings?.geminiModel || cliStatus?.defaultModel || 'gemini-3.1-flash-lite')
-                      : (uiLanguage === 'en' ? 'Gemini CLI required' : 'Gemini CLI erforderlich')}
-                  </strong>
+                  {cliReady ? (
+                    <>
+                      {uiLanguage === 'en' ? 'Model:' : 'Modell:'}
+                      <GeminiModelSelect
+                        compact
+                        value={settings?.geminiModel}
+                        uiLanguage={uiLanguage}
+                        onChange={geminiModel => onUpdateSettings?.({ geminiModel })}
+                      />
+                    </>
+                  ) : (
+                    <strong>{uiLanguage === 'en' ? 'Gemini CLI required' : 'Gemini CLI erforderlich'}</strong>
+                  )}
                 </span>
 
                 <div className="modal-footer-actions">

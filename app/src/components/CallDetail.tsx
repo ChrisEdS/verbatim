@@ -1,9 +1,14 @@
-import React, { useState, useEffect } from 'react';
-import { AppSettings, CallRecord, ActionItem } from '../types';
+import React, { useMemo, useState, useEffect } from 'react';
+import { AppSettings, CallRecord, ActionItem, SummaryData } from '../types';
 import { UiLanguage, translations } from '../data/translations';
-import { GeminiError, translateCallWithGemini } from '../services/gemini';
+import { analyzeCallWithGemini, GeminiError, translateCallWithGemini } from '../services/gemini';
 import { buildSharedNote, MAILTO_SAFE_LENGTH, mailtoUrl } from '../services/share';
 import { createTrelloBoardForCall, hasTrelloCredentials, TrelloError } from '../services/trello';
+import { unspecifiedDueDate } from '../services/dates';
+import { readingMinutes, transcriptAsText } from '../services/textSearch';
+import { DueDatePicker } from './DueDatePicker';
+import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
+import { useInNoteSearch } from '../hooks/useInNoteSearch';
 import {
   ArrowLeftIcon,
   PlayIcon,
@@ -18,8 +23,13 @@ import {
   UsersIcon,
   SparklesIcon,
   SalesforceIcon,
-  TrashIcon
+  TrashIcon,
+  FileTextIcon,
+  RefreshIcon
 } from './Icons';
+
+type DetailTab = 'thoughts' | 'transcript' | 'summary' | 'todos';
+type SummarySection = 'executive' | 'keyTopics' | 'decisions' | 'openQuestions' | 'nextSteps';
 
 interface CallDetailProps {
   call: CallRecord;
@@ -39,7 +49,9 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   onOpenSettings
 }) => {
   const t = translations[uiLanguage].callDetail;
-  const [activeTab, setActiveTab] = useState<'summary' | 'todos' | 'transcript'>('summary');
+  const [activeTab, setActiveTab] = useState<DetailTab>('summary');
+  const [editingSection, setEditingSection] = useState<SummarySection | null>(null);
+  const [isUpdatingSummary, setIsUpdatingSummary] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [activeLanguage, setActiveLanguage] = useState<'de' | 'en'>(call.language);
@@ -57,7 +69,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   const [isAddingTodo, setIsAddingTodo] = useState(false);
   const [newTask, setNewTask] = useState('');
   const [newAssignee, setNewAssignee] = useState(call.participants[0] || 'Nicht festgelegt');
-  const [newDueDate, setNewDueDate] = useState('20. Dezember 2026');
+  const [newDueDate, setNewDueDate] = useState('');
   const [newPriority, setNewPriority] = useState<'Hoch' | 'Mittel' | 'Niedrig'>('Mittel');
 
   // Audio playback ticker / real audio element
@@ -106,7 +118,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
       id: 'todo-' + Date.now(),
       task: newTask,
       assignee: newAssignee || 'Nicht festgelegt',
-      dueDate: newDueDate || 'Nicht festgelegt',
+      dueDate: newDueDate || unspecifiedDueDate(uiLanguage),
       priority: newPriority,
       completed: false
     };
@@ -131,7 +143,6 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     });
   };
 
-  // Edit executive summary
   const handleEditSummary = (newText: string) => {
     onUpdateCall({
       ...call,
@@ -140,6 +151,53 @@ export const CallDetail: React.FC<CallDetailProps> = ({
         executiveSummary: newText
       }
     });
+  };
+
+  const handleEditSummaryList = (field: keyof Pick<SummaryData, 'keyTopics' | 'decisions' | 'openQuestions' | 'nextSteps'>, raw: string) => {
+    onUpdateCall({
+      ...call,
+      summary: {
+        ...call.summary,
+        [field]: raw.split('\n').map(line => line.replace(/^[-•]\s*/, '').trim()).filter(Boolean)
+      }
+    });
+  };
+
+  const handleUpdateSummary = async () => {
+    const transcriptText = transcriptAsText(call.transcript);
+    if (!transcriptText) {
+      showNotification(t.updateSummaryEmpty);
+      return;
+    }
+    if (!window.confirm(t.updateSummaryConfirm)) return;
+
+    setIsUpdatingSummary(true);
+    try {
+      const result = await analyzeCallWithGemini({
+        apiKey: settings?.geminiApiKey || '',
+        model: settings?.geminiModel,
+        language: activeLanguage,
+        title: call.title,
+        participants: call.participants,
+        callDate: call.date,
+        transcriptText,
+        privateNotes: call.notes,
+        skipTranscript: true
+      });
+      onUpdateCall({
+        ...call,
+        summary: result.summary,
+        actionItems: result.actionItems
+      });
+      showNotification(t.updateSummaryDone);
+    } catch (err) {
+      const message = err instanceof GeminiError
+        ? err.message
+        : (uiLanguage === 'en' ? 'Could not update the summary.' : 'Die Summary konnte nicht aktualisiert werden.');
+      showNotification(message);
+    } finally {
+      setIsUpdatingSummary(false);
+    }
   };
 
   const sharedNote = buildSharedNote(call, uiLanguage);
@@ -282,16 +340,6 @@ ${todosStr}`;
 
   const technicalSummaryText = getSalesforceSummaryText();
 
-  const handleEditTechnicalSummary = (newText: string) => {
-    onUpdateCall({
-      ...call,
-      summary: {
-        ...call.summary,
-        technicalSummary: newText
-      }
-    });
-  };
-
   const handleCopySalesforce = () => {
     navigator.clipboard?.writeText(technicalSummaryText);
     showNotification('Technische Summary für Salesforce in die Zwischenablage kopiert!');
@@ -308,12 +356,47 @@ ${todosStr}`;
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Filtered action items
   const filteredTodos = call.actionItems.filter(item => {
     const matchesAssignee = filterAssignee === 'all' || item.assignee === filterAssignee;
     const matchesPriority = filterPriority === 'all' || item.priority === filterPriority;
     return matchesAssignee && matchesPriority;
   });
+
+  const transcriptSources = useMemo(() => call.transcript.map(seg => seg.text), [call.transcript]);
+  const summarySources = useMemo(() => [
+    call.summary.executiveSummary,
+    ...call.summary.keyTopics,
+    ...call.summary.decisions,
+    ...call.summary.openQuestions,
+    ...call.summary.nextSteps
+  ], [call.summary]);
+
+  const transcriptSearch = useInNoteSearch({
+    enabled: activeTab === 'transcript',
+    sources: transcriptSources
+  });
+  const summarySearch = useInNoteSearch({
+    enabled: activeTab === 'summary',
+    sources: summarySources
+  });
+
+  const topicOffset = 1;
+  const decisionOffset = topicOffset + call.summary.keyTopics.length;
+  const questionOffset = decisionOffset + call.summary.decisions.length;
+  const nextStepOffset = questionOffset + call.summary.openQuestions.length;
+  const readMinutes = readingMinutes(call.summary.executiveSummary);
+
+  const handleCopyTranscript = async () => {
+    const text = transcriptAsText(call.transcript);
+    if (!text) return;
+    await navigator.clipboard?.writeText(text);
+    showNotification(t.copySuccess);
+  };
+
+  const handleCopySummary = async () => {
+    await navigator.clipboard?.writeText(sharedNote.body);
+    showNotification(t.copySuccess);
+  };
 
   return (
     <div>
@@ -519,24 +602,14 @@ ${todosStr}`;
       </div>
       )}
 
-      {/* Tabs */}
       <div className="tabs-container">
         <button
-          className={`tab-btn ${activeTab === 'summary' ? 'active' : ''}`}
-          onClick={() => setActiveTab('summary')}
+          className={`tab-btn ${activeTab === 'thoughts' ? 'active' : ''}`}
+          onClick={() => setActiveTab('thoughts')}
         >
-          <SparklesIcon size={16} />
-          <span>{t.tabSummary}</span>
+          <FileTextIcon size={16} />
+          <span>{t.tabThoughts}</span>
         </button>
-
-        <button
-          className={`tab-btn ${activeTab === 'todos' ? 'active' : ''}`}
-          onClick={() => setActiveTab('todos')}
-        >
-          <CheckSquareIcon size={16} />
-          <span>{t.tabTodos} ({call.actionItems.length})</span>
-        </button>
-
         <button
           className={`tab-btn ${activeTab === 'transcript' ? 'active' : ''}`}
           onClick={() => setActiveTab('transcript')}
@@ -544,145 +617,189 @@ ${todosStr}`;
           <ClockIcon size={16} />
           <span>{t.tabTranscript}</span>
         </button>
+        <button
+          className={`tab-btn ${activeTab === 'summary' ? 'active' : ''}`}
+          onClick={() => setActiveTab('summary')}
+        >
+          <SparklesIcon size={16} />
+          <span>{t.tabSummary}</span>
+        </button>
+        <button
+          className={`tab-btn ${activeTab === 'todos' ? 'active' : ''}`}
+          onClick={() => setActiveTab('todos')}
+        >
+          <CheckSquareIcon size={16} />
+          <span>{t.tabTodos} ({call.actionItems.length})</span>
+        </button>
       </div>
 
-      {/* Tab: Summary */}
-      {activeTab === 'summary' && (
-        <div className="print-summary">
-          <div className="section-card">
-            <h3 className="section-title">{t.notes}</h3>
-            <textarea
-              style={{ width: '100%', minHeight: 110, lineHeight: 1.6 }}
-              placeholder={t.notesPlaceholder}
-              value={call.notes || ''}
-              onChange={e => onUpdateCall({ ...call, notes: e.target.value })}
-            />
+      {activeTab === 'thoughts' && (
+        <div className="section-card thoughts-card">
+          <textarea
+            className="thoughts-editor"
+            placeholder={t.notesPlaceholder}
+            value={call.notes || ''}
+            onChange={e => onUpdateCall({ ...call, notes: e.target.value })}
+          />
+          <p className="thoughts-hint">{t.thoughtsHint}</p>
+        </div>
+      )}
+
+      {activeTab === 'transcript' && (
+        <div className="section-card">
+          <div className="section-heading-row">
+            <h3 className="section-title" style={{ margin: 0 }}>{t.tabTranscript}</h3>
+            <div className="section-heading-actions">
+              <span className="section-heading-hint">{t.transcriptHint}</span>
+              <InNoteSearchBar search={transcriptSearch} placeholder={t.searchTranscript} />
+              <button type="button" className="btn-icon" onClick={handleCopyTranscript} title={t.copyTranscript}>
+                <CopyIcon size={16} />
+              </button>
+            </div>
           </div>
-
-          {/* Executive Summary */}
-          <div className="section-card">
-            <h3 className="section-title">
-              <SparklesIcon size={18} style={{ color: 'var(--accent)' }} />
-              Kurzfassung (Executive Summary)
-            </h3>
-            <textarea
-              style={{ width: '100%', minHeight: 90, lineHeight: 1.6 }}
-              value={call.summary.executiveSummary}
-              onChange={e => handleEditSummary(e.target.value)}
-              title="Klicken zum Bearbeiten der Zusammenfassung"
-            />
-            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
-              Maximal 5 Sätze. Regeln für die KI: Nur gesagte Inhalte, keine Halluzinationen.
-            </p>
-          </div>
-
-          {/* Technical Summary for Salesforce */}
-          <div className="section-card" style={{ borderLeft: '4px solid #00a1e0', backgroundColor: 'var(--bg-card)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                <h3 className="section-title" style={{ margin: 0, color: 'var(--text-primary)' }}>
-                  <SalesforceIcon size={20} style={{ color: '#00a1e0' }} />
-                  Technische Summary (Salesforce CRM)
-                </h3>
-                <span className="badge badge-blue">Chatter / Notes Ready</span>
-                <span className="badge badge-green">Kompakt & Strukturiert</span>
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button
-                  className="btn-secondary"
-                  onClick={handleCopySalesforce}
-                  title="In Zwischenablage kopieren für Salesforce"
+          <div className="transcript-list">
+            {call.transcript.map((seg, index) => {
+              const isActive = currentTime >= seg.startTime && currentTime <= seg.endTime;
+              return (
+                <div
+                  key={seg.id}
+                  className={`transcript-segment ${isActive ? 'karaoke-active' : ''}`}
+                  onClick={() => {
+                    setCurrentTime(seg.startTime);
+                    setIsPlaying(true);
+                  }}
                 >
-                  <CopyIcon size={16} />
-                  <span>Für Salesforce kopieren</span>
-                </button>
-              </div>
-            </div>
+                  <div className="segment-header">
+                    <span className="segment-speaker">{seg.speaker}</span>
+                    <span className="segment-time">
+                      {formatSec(seg.startTime)} - {formatSec(seg.endTime)}
+                    </span>
+                  </div>
+                  <p className="segment-text">
+                    <HighlightedText
+                      text={seg.text}
+                      sourceIndex={index}
+                      matches={transcriptSearch.matches}
+                      activeIndex={transcriptSearch.activeIndex}
+                    />
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-            <textarea
-              style={{
-                width: '100%',
-                minHeight: 160,
-                lineHeight: 1.6,
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.84rem',
-                backgroundColor: 'var(--bg-tertiary)',
-                color: 'var(--text-primary)',
-                padding: '0.85rem 1rem',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--border-color)'
-              }}
-              value={technicalSummaryText}
-              onChange={e => handleEditTechnicalSummary(e.target.value)}
-              placeholder="Technische Zusammenfassung für Salesforce..."
-              title="Klicken zum Bearbeiten der technischen Zusammenfassung"
+      {activeTab === 'summary' && (
+        <div className="print-summary summary-document">
+          <div className="summary-toolbar">
+            <span className="summary-read-time">{t.minRead(readMinutes)}</span>
+            <div className="summary-toolbar-actions">
+              <InNoteSearchBar search={summarySearch} placeholder={t.searchSummary} />
+              <button type="button" className="btn-icon" onClick={handleCopySummary} title={t.copySummary}>
+                <CopyIcon size={16} />
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={handleUpdateSummary}
+                disabled={isUpdatingSummary}
+                title={isUpdatingSummary ? t.updateSummaryBusy : t.updateSummary}
+              >
+                <RefreshIcon size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="summary-document-body">
+            {editingSection === 'executive' ? (
+              <textarea
+                className="summary-edit-area"
+                autoFocus
+                value={call.summary.executiveSummary}
+                onChange={e => handleEditSummary(e.target.value)}
+                onBlur={() => setEditingSection(null)}
+                title={t.clickToEdit}
+              />
+            ) : (
+              <p
+                className="summary-exec"
+                role="button"
+                tabIndex={0}
+                onClick={() => setEditingSection('executive')}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setEditingSection('executive');
+                  }
+                }}
+                title={t.clickToEdit}
+              >
+                <HighlightedText
+                  text={call.summary.executiveSummary}
+                  sourceIndex={0}
+                  matches={summarySearch.matches}
+                  activeIndex={summarySearch.activeIndex}
+                />
+              </p>
+            )}
+
+            <SummaryListSection
+              title={t.keyTopics}
+              items={call.summary.keyTopics}
+              sourceOffset={topicOffset}
+              matches={summarySearch.matches}
+              activeIndex={summarySearch.activeIndex}
+              editing={editingSection === 'keyTopics'}
+              onStartEdit={() => setEditingSection('keyTopics')}
+              onStopEdit={() => setEditingSection(null)}
+              onChange={raw => handleEditSummaryList('keyTopics', raw)}
+              clickToEdit={t.clickToEdit}
             />
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <span>
-                Format optimiert für Salesforce Chatter, Opportunity Notes, Activity Timeline & Technical Case Logs.
-              </span>
-              <span>
-                {technicalSummaryText.split(/\s+/).filter(Boolean).length} Wörter • {technicalSummaryText.length} Zeichen
-              </span>
-            </div>
-          </div>
-
-          {/* Key Topics & Decisions Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
-            <div className="section-card">
-              <h3 className="section-title">Wichtigste Themen</h3>
-              <ul className="bullet-list">
-                {call.summary.keyTopics.map((topic, i) => (
-                  <li key={i}>{topic}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="section-card">
-              <h3 className="section-title">Entscheidungen</h3>
-              <ul className="bullet-list">
-                {call.summary.decisions.map((decision, i) => (
-                  <li key={i} style={{ color: 'var(--text-primary)', fontWeight: 500 }}>
-                    {decision}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          {/* Open Questions & Next Steps Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.25rem' }}>
-            <div className="section-card">
-              <h3 className="section-title" style={{ color: 'var(--warning)' }}>
-                Offene Fragen & Risiken
-              </h3>
-              <ul className="bullet-list">
-                {call.summary.openQuestions.map((q, i) => (
-                  <li key={i}>{q}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="section-card">
-              <h3 className="section-title" style={{ color: 'var(--success)' }}>
-                Nächste Schritte
-              </h3>
-              <ul className="bullet-list">
-                {call.summary.nextSteps.map((step, i) => (
-                  <li key={i}>{step}</li>
-                ))}
-              </ul>
-            </div>
+            <SummaryListSection
+              title={t.decisions}
+              items={call.summary.decisions}
+              sourceOffset={decisionOffset}
+              matches={summarySearch.matches}
+              activeIndex={summarySearch.activeIndex}
+              editing={editingSection === 'decisions'}
+              onStartEdit={() => setEditingSection('decisions')}
+              onStopEdit={() => setEditingSection(null)}
+              onChange={raw => handleEditSummaryList('decisions', raw)}
+              clickToEdit={t.clickToEdit}
+            />
+            <SummaryListSection
+              title={t.openQuestions}
+              items={call.summary.openQuestions}
+              sourceOffset={questionOffset}
+              matches={summarySearch.matches}
+              activeIndex={summarySearch.activeIndex}
+              editing={editingSection === 'openQuestions'}
+              onStartEdit={() => setEditingSection('openQuestions')}
+              onStopEdit={() => setEditingSection(null)}
+              onChange={raw => handleEditSummaryList('openQuestions', raw)}
+              clickToEdit={t.clickToEdit}
+            />
+            <SummaryListSection
+              title={t.nextSteps}
+              items={call.summary.nextSteps}
+              sourceOffset={nextStepOffset}
+              matches={summarySearch.matches}
+              activeIndex={summarySearch.activeIndex}
+              editing={editingSection === 'nextSteps'}
+              onStartEdit={() => setEditingSection('nextSteps')}
+              onStopEdit={() => setEditingSection(null)}
+              onChange={raw => handleEditSummaryList('nextSteps', raw)}
+              clickToEdit={t.clickToEdit}
+            />
           </div>
         </div>
       )}
 
       {/* Tab: Action Items */}
       {activeTab === 'todos' && (
-        <div className="section-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div className="section-card" style={{ padding: '0.9rem 1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <h3 className="section-title" style={{ margin: 0 }}>
               Action Items (To-Dos)
             </h3>
@@ -708,9 +825,9 @@ ${todosStr}`;
                 <option value="Niedrig">Niedrig</option>
               </select>
 
-              <button className="btn-primary" onClick={() => setIsAddingTodo(true)}>
-                <PlusIcon size={16} />
-                <span>To-Do hinzufügen</span>
+              <button className="btn-primary" onClick={() => setIsAddingTodo(true)} style={{ padding: '0.35rem 0.7rem' }}>
+                <PlusIcon size={14} />
+                <span>Hinzufügen</span>
               </button>
             </div>
           </div>
@@ -739,12 +856,13 @@ ${todosStr}`;
                   value={newAssignee}
                   onChange={e => setNewAssignee(e.target.value)}
                 />
-                <input
-                  type="text"
-                  placeholder="Fälligkeitsdatum"
-                  style={{ flex: 1, minWidth: 130 }}
+                <DueDatePicker
+                  className="todo-inline-input"
+                  style={{ flex: 1, minWidth: 150 }}
                   value={newDueDate}
-                  onChange={e => setNewDueDate(e.target.value)}
+                  language={uiLanguage}
+                  onChange={setNewDueDate}
+                  aria-label={t.dueDatePlaceholder}
                 />
                 <select
                   value={newPriority}
@@ -789,52 +907,54 @@ ${todosStr}`;
             <table className="todos-table">
               <thead>
                 <tr>
-                  <th style={{ width: 40 }}>Status</th>
-                  <th>Aufgabe</th>
-                  <th>Verantwortliche Person</th>
-                  <th>Fälligkeitsdatum</th>
-                  <th>Priorität</th>
-                  <th style={{ width: 40 }}></th>
+                  <th className="col-check"></th>
+                  <th className="col-task">Aufgabe</th>
+                  <th className="col-person">Wer</th>
+                  <th className="col-due">Fällig</th>
+                  <th className="col-prio">Prio</th>
+                  <th className="col-actions"></th>
                 </tr>
               </thead>
               <tbody>
                 {filteredTodos.map(item => (
                   <tr key={item.id} className="todo-row">
-                    <td>
+                    <td className="col-check">
                       <input
                         type="checkbox"
                         checked={item.completed}
                         onChange={() => handleToggleTodo(item.id)}
-                        style={{ cursor: 'pointer', width: 16, height: 16 }}
+                        style={{ cursor: 'pointer', width: 15, height: 15 }}
                       />
                     </td>
-                    <td>
+                    <td className="col-task">
                       <input
                         type="text"
-                        className={`todo-task ${item.completed ? 'completed' : ''}`}
-                        style={{ width: '100%', background: 'transparent', border: '1px solid transparent' }}
+                        className={`todo-inline-input todo-task ${item.completed ? 'completed' : ''}`}
                         value={item.task}
+                        title={item.task}
                         onChange={e => handleUpdateTodo(item.id, { task: e.target.value })}
                       />
                     </td>
-                    <td>
+                    <td className="col-person">
                       <input
                         type="text"
-                        style={{ width: '100%', background: 'transparent', border: '1px solid transparent' }}
+                        className="todo-inline-input"
                         value={item.assignee}
                         onChange={e => handleUpdateTodo(item.id, { assignee: e.target.value })}
                       />
                     </td>
-                    <td>
-                      <input
-                        type="text"
-                        style={{ width: '100%', background: 'transparent', border: '1px solid transparent' }}
+                    <td className="col-due">
+                      <DueDatePicker
+                        className="todo-inline-input"
                         value={item.dueDate}
-                        onChange={e => handleUpdateTodo(item.id, { dueDate: e.target.value })}
+                        language={uiLanguage}
+                        onChange={dueDate => handleUpdateTodo(item.id, { dueDate })}
+                        aria-label={t.dueDatePlaceholder}
                       />
                     </td>
-                    <td>
+                    <td className="col-prio">
                       <select
+                        className="todo-inline-input"
                         value={item.priority}
                         onChange={e => handleUpdateTodo(item.id, { priority: e.target.value as ActionItem['priority'] })}
                       >
@@ -843,7 +963,7 @@ ${todosStr}`;
                         <option value="Niedrig">Niedrig</option>
                       </select>
                     </td>
-                    <td>
+                    <td className="col-actions">
                       <button
                         className="btn-icon"
                         title={t.deleteTodo}
@@ -860,45 +980,77 @@ ${todosStr}`;
           )}
         </div>
       )}
-
-      {/* Tab: Transcript & Diarization */}
-      {activeTab === 'transcript' && (
-        <div className="section-card">
-          <div className="section-heading-row">
-            <h3 className="section-title" style={{ margin: 0 }}>
-              Transkript mit Sprecher-Trennung (Diarization)
-            </h3>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Klicke auf einen Abschnitt, um Audio dorthin zu springen
-            </span>
-          </div>
-
-          <div className="transcript-list">
-            {call.transcript.map(seg => {
-              const isActive = currentTime >= seg.startTime && currentTime <= seg.endTime;
-
-              return (
-                <div
-                  key={seg.id}
-                  className={`transcript-segment ${isActive ? 'karaoke-active' : ''}`}
-                  onClick={() => {
-                    setCurrentTime(seg.startTime);
-                    setIsPlaying(true);
-                  }}
-                >
-                  <div className="segment-header">
-                    <span className="segment-speaker">{seg.speaker}</span>
-                    <span className="segment-time">
-                      {formatSec(seg.startTime)} - {formatSec(seg.endTime)}
-                    </span>
-                  </div>
-                  <p className="segment-text">{seg.text}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 };
+
+function SummaryListSection({
+  title,
+  items,
+  sourceOffset,
+  matches,
+  activeIndex,
+  editing,
+  onStartEdit,
+  onStopEdit,
+  onChange,
+  clickToEdit
+}: {
+  title: string;
+  items: string[];
+  sourceOffset: number;
+  matches: { sourceIndex: number; start: number; end: number }[];
+  activeIndex: number;
+  editing: boolean;
+  onStartEdit: () => void;
+  onStopEdit: () => void;
+  onChange: (raw: string) => void;
+  clickToEdit: string;
+}) {
+  if (editing) {
+    return (
+      <section className="summary-block">
+        <h3>{title}</h3>
+        <textarea
+          className="summary-edit-area"
+          autoFocus
+          value={items.join('\n')}
+          onChange={e => onChange(e.target.value)}
+          onBlur={onStopEdit}
+        />
+      </section>
+    );
+  }
+
+  if (items.length === 0) return null;
+
+  return (
+    <section
+      className="summary-block"
+      role="button"
+      tabIndex={0}
+      onClick={onStartEdit}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onStartEdit();
+        }
+      }}
+      title={clickToEdit}
+    >
+      <h3>{title}</h3>
+      <ul className="bullet-list">
+        {items.map((item, i) => (
+          <li key={`${sourceOffset}-${i}`}>
+            <HighlightedText
+              text={item}
+              sourceIndex={sourceOffset + i}
+              matches={matches}
+              activeIndex={activeIndex}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -1,11 +1,18 @@
 import React, { useState } from 'react';
-import { CallRecord } from '../types';
-import { CheckSquareIcon, SearchIcon, FilterIcon } from './Icons';
+import { ActionItem, CallRecord } from '../types';
+import { SearchIcon, TrashIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
+import { DueDatePicker } from './DueDatePicker';
 
 interface AllTodosViewProps {
   calls: CallRecord[];
   onToggleTodo: (callId: string, todoId: string) => void;
+  onUpdateTodo: (
+    callId: string,
+    todoId: string,
+    patch: Partial<ActionItem> | ((item: ActionItem) => Partial<ActionItem>)
+  ) => void;
+  onDeleteTodo: (callId: string, todoId: string) => void;
   onSelectCall: (callId: string) => void;
   uiLanguage?: UiLanguage;
 }
@@ -13,6 +20,8 @@ interface AllTodosViewProps {
 export const AllTodosView: React.FC<AllTodosViewProps> = ({
   calls,
   onToggleTodo,
+  onUpdateTodo,
+  onDeleteTodo,
   onSelectCall,
   uiLanguage = 'de'
 }) => {
@@ -21,7 +30,6 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
   const [filterAssignee, setFilterAssignee] = useState('all');
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'completed'>('open');
 
-  // Flatten all todos with their parent call info
   const allTodos = calls.flatMap(call =>
     call.actionItems.map(item => ({
       ...item,
@@ -31,7 +39,7 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
     }))
   );
 
-  const assignees = Array.from(new Set(allTodos.map(t => t.assignee)));
+  const assignees = Array.from(new Set(allTodos.map(todo => todo.assignee).filter(Boolean)));
 
   const filteredTodos = allTodos.filter(todo => {
     const matchesSearch =
@@ -49,7 +57,7 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
     return matchesSearch && matchesAssignee && matchesStatus;
   });
 
-  const totalOpen = allTodos.filter(t => !t.completed).length;
+  const totalOpen = allTodos.filter(todo => !todo.completed).length;
 
   return (
     <div>
@@ -62,7 +70,6 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
         </p>
       </div>
 
-      {/* Filter bar */}
       <div className="filter-bar">
         <div className="search-box">
           <SearchIcon size={16} />
@@ -96,41 +103,48 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
         </div>
       </div>
 
-      {/* Table */}
       <div className="section-card table-scroll" style={{ padding: 0 }}>
         <table className="todos-table">
           <thead>
             <tr>
-              <th style={{ width: 44, paddingLeft: '1.25rem' }}>{t.colStatus}</th>
-              <th>{t.colTask}</th>
-              <th>{t.colCall}</th>
-              <th>{t.colAssignee}</th>
-              <th>{t.colDueDate}</th>
-              <th>{t.colPriority}</th>
+              <th className="col-check"></th>
+              <th className="col-task">{t.colTask}</th>
+              <th className="col-call">{t.colCall}</th>
+              <th className="col-person">{t.colAssignee}</th>
+              <th className="col-due">{t.colDueDate}</th>
+              <th className="col-prio">{t.colPriority}</th>
+              <th className="col-actions"></th>
             </tr>
           </thead>
           <tbody>
             {filteredTodos.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
+                <td colSpan={7} style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
                   {t.noTodos}
                 </td>
               </tr>
             ) : (
               filteredTodos.map(todo => (
                 <tr key={`${todo.callId}-${todo.id}`} className="todo-row">
-                  <td style={{ paddingLeft: '1.25rem' }}>
+                  <td className="col-check">
                     <input
                       type="checkbox"
                       checked={todo.completed}
                       onChange={() => onToggleTodo(todo.callId, todo.id)}
-                      style={{ cursor: 'pointer', width: 16, height: 16 }}
+                      style={{ cursor: 'pointer', width: 15, height: 15 }}
                     />
                   </td>
-                  <td className={`todo-task ${todo.completed ? 'completed' : ''}`}>
-                    {todo.task}
+                  <td className="col-task">
+                    <input
+                      type="text"
+                      className={`todo-inline-input todo-task ${todo.completed ? 'completed' : ''}`}
+                      value={todo.task}
+                      title={todo.task}
+                      onChange={e => onUpdateTodo(todo.callId, todo.id, { task: e.target.value })}
+                      aria-label={t.colTask}
+                    />
                   </td>
-                  <td>
+                  <td className="col-call">
                     <button
                       onClick={() => onSelectCall(todo.callId)}
                       style={{
@@ -140,25 +154,49 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
                         cursor: 'pointer',
                         padding: 0
                       }}
-                      title={t.jumpToCall}
+                      title={todo.callTitle}
                     >
                       {todo.callTitle}
                     </button>
                   </td>
-                  <td>
-                    <span className="avatar-pill">{todo.assignee}</span>
+                  <td className="col-person">
+                    <input
+                      type="text"
+                      className="todo-inline-input"
+                      value={todo.assignee}
+                      onChange={e => onUpdateTodo(todo.callId, todo.id, { assignee: e.target.value })}
+                      aria-label={t.colAssignee}
+                    />
                   </td>
-                  <td>{todo.dueDate}</td>
-                  <td>
-                    <span className={`badge ${
-                      todo.priority === 'Hoch'
-                        ? 'badge-red'
-                        : todo.priority === 'Mittel'
-                        ? 'badge-orange'
-                        : 'badge-blue'
-                    }`}>
-                      {todo.priority === 'Hoch' ? t.high : todo.priority === 'Mittel' ? t.medium : t.low}
-                    </span>
+                  <td className="col-due">
+                    <DueDatePicker
+                      className="todo-inline-input"
+                      value={todo.dueDate}
+                      language={uiLanguage}
+                      onChange={dueDate => onUpdateTodo(todo.callId, todo.id, { dueDate })}
+                      aria-label={t.colDueDate}
+                    />
+                  </td>
+                  <td className="col-prio">
+                    <select
+                      className="todo-inline-input"
+                      value={todo.priority}
+                      onChange={e => onUpdateTodo(todo.callId, todo.id, { priority: e.target.value as ActionItem['priority'] })}
+                      aria-label={t.colPriority}
+                    >
+                      <option value="Hoch">{t.high}</option>
+                      <option value="Mittel">{t.medium}</option>
+                      <option value="Niedrig">{t.low}</option>
+                    </select>
+                  </td>
+                  <td className="col-actions">
+                    <button
+                      className="btn-icon"
+                      title={t.deleteTodo}
+                      onClick={() => onDeleteTodo(todo.callId, todo.id)}
+                    >
+                      <TrashIcon size={14} />
+                    </button>
                   </td>
                 </tr>
               ))

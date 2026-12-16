@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ActionItem, CallRecord, Priority } from '../types';
 import { FileTextIcon, PlusIcon, TrashIcon } from './Icons';
 import { UiLanguage } from '../data/translations';
+import { DueDatePicker } from './DueDatePicker';
 
 interface NewNoteModalProps {
   isOpen: boolean;
@@ -184,12 +185,13 @@ export const NewNoteModal: React.FC<NewNoteModalProps> = ({
                   value={todo.assignee}
                   onChange={e => updateTodo(todo.id, { assignee: e.target.value })}
                 />
-                <input
-                  type="text"
-                  placeholder={de ? 'Fällig' : 'Due'}
-                  style={{ flex: 1, minWidth: 90 }}
+                <DueDatePicker
+                  className="todo-inline-input"
+                  style={{ flex: 1, minWidth: 150 }}
                   value={todo.dueDate}
-                  onChange={e => updateTodo(todo.id, { dueDate: e.target.value })}
+                  language={uiLanguage}
+                  onChange={dueDate => updateTodo(todo.id, { dueDate })}
+                  aria-label={de ? 'Fällig' : 'Due'}
                 />
                 <select
                   value={todo.priority}
