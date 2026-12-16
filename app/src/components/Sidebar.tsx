@@ -11,6 +11,8 @@ import {
   PlusIcon,
   ScissorsIcon,
   SettingsIcon,
+  SunIcon,
+  MoonIcon,
   TypeIcon,
   WandIcon,
   XIcon
@@ -131,12 +133,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="nav-actions nav-footer">
             <div className="lang-toggle">
               <button
+                type="button"
                 className={`lang-toggle-btn ${uiLanguage === 'de' ? 'active' : ''}`}
                 onClick={() => setUiLanguage('de')}
               >
                 DE
               </button>
               <button
+                type="button"
                 className={`lang-toggle-btn ${uiLanguage === 'en' ? 'active' : ''}`}
                 onClick={() => setUiLanguage('en')}
               >
@@ -144,8 +148,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             </div>
 
-            <button className="btn-icon" onClick={toggleTheme} title={theme === 'dark' ? t.toggleThemeLight : t.toggleThemeDark}>
-              {theme === 'dark' ? '☀️' : '🌙'}
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? t.toggleThemeLight : t.toggleThemeDark}
+              aria-label={theme === 'dark' ? t.toggleThemeLight : t.toggleThemeDark}
+            >
+              {theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
             </button>
           </div>
         </div>

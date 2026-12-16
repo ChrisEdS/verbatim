@@ -1,30 +1,30 @@
 # CallSummarizer
 
-Lokale Web-App für Meeting-Aufnahmen, Gemini-Transkription, Sprechertrennung und Action Items.
+Local web app for meeting recordings, Gemini transcription, speaker separation, and action items.
 
 Repo: [github.com/ChrisEdS/call-recorder](https://github.com/ChrisEdS/call-recorder)  
-Die App liegt in `app/` (React 18, TypeScript, Vite).
+The app lives in `app/` (React 18, TypeScript, Vite).
 
-## Funktionen
+## Features
 
-- Live-Aufnahme (Mikrofon) und Datei-Upload (MP3, M4A, WAV, WebM, MP4)
-- Transkript mit Sprechertrennung, Kurzfassung, Themen, Beschlüssen, Risiken und To-Dos
-- Diktat-Home inkl. Wörterbuch, Snippets, Schreibstil und Scratchpad
-- Export: Markdown, Druck/PDF, E-Mail-Entwurf (`mailto:`), Kalender (`.ics`)
-- Optional: Trello-Board aus To-Dos (eigener API-Key/Token)
-- Salesforce: lokale Notiz zum Kopieren — **keine** Salesforce-Anbindung
-- UI auf Deutsch/Englisch, Dark/Light
+- Live recording (microphone) and file upload (MP3, M4A, WAV, WebM, MP4)
+- Transcript with speaker separation, summary, topics, decisions, risks, and to-dos
+- Dictation home including dictionary, snippets, writing style, and scratchpad
+- Export: Markdown, print/PDF, email draft (`mailto:`), calendar (`.ics`)
+- Optional: Trello board from to-dos (your own API key/token)
+- Salesforce: local note to copy — **no** Salesforce integration
+- UI in German/English, dark/light
 
-KI läuft über die **lokale Gemini CLI** (Dev-/Preview-Server) oder optional über einen Gemini-API-Schlüssel (`x-goog-api-key`). OpenAI- und Anthropic-Keys gibt es in den Einstellungen nicht mehr.
+AI runs through the **local Gemini CLI** (dev/preview server) or optionally a Gemini API key (`x-goog-api-key`). OpenAI and Anthropic keys are no longer available in Settings.
 
-## Voraussetzungen
+## Prerequisites
 
-- [Node.js](https://nodejs.org/) 20 (CI nutzt Node 20)
-- Optional für KI ohne API-Key: [Gemini CLI](https://github.com/google-gemini/gemini-cli) im PATH, angemeldet (`gemini auth login` oder `gcloud auth application-default login`)
+- [Node.js](https://nodejs.org/) 20 (CI uses Node 20)
+- Optional for AI without an API key: [Gemini CLI](https://github.com/google-gemini/gemini-cli) on your PATH, signed in (`gemini auth login` or `gcloud auth application-default login`)
 
-## Schnellstart
+## Quick start
 
-Im geklonten Repo:
+In the cloned repo:
 
 ```bash
 cd app
@@ -32,44 +32,44 @@ npm install
 npm run dev
 ```
 
-Dann **http://127.0.0.1:3000** öffnen (Vite-Host `127.0.0.1`, Port `3000`).
+Then open **http://127.0.0.1:3000** (Vite host `127.0.0.1`, port `3000`).
 
-Ohne `npm run dev` bzw. `npm run preview` fehlt die Gemini-CLI-Bridge (`/api/gemini`). Ein reiner Static-Server auf `dist/` reicht für KI ohne API-Key nicht.
+Without `npm run dev` or `npm run preview`, the Gemini CLI bridge (`/api/gemini`) is missing. A plain static server on `dist/` is not enough for AI without an API key.
 
-### Desktop-Starter
+### Desktop starter
 
-- **macOS:** `app/Start-CallSummarizer.command` (Doppelklick) startet `npm run dev` und öffnet die App.
+- **macOS:** `app/Start-CallSummarizer.command` (double-click) starts `npm run dev` and opens the app.
 - **Windows:** `app/Start-CallSummarizer.bat`
 
-Falls macOS das Skript blockiert: Rechtsklick → Öffnen, oder in Datenschutz & Sicherheit „Dennoch öffnen“.
+If macOS blocks the script: right-click → Open, or choose “Open Anyway” in Privacy & Security.
 
 ### Electron (optional)
 
-Kein gebündeltes Desktop-Produkt. Nach `npm run build` im Ordner `app`:
+Not a bundled desktop product. After `npm run build` in the `app` folder:
 
 ```bash
 npx electron electron-main.cjs
 ```
 
-Lädt `app/dist/index.html`. Die CLI-Bridge ist in diesem Modus **nicht** aktiv — für Gemini CLI weiter Dev- oder Preview-Server nutzen.
+Loads `app/dist/index.html`. The CLI bridge is **not** active in this mode — keep using the dev or preview server for Gemini CLI.
 
 ## Scripts (`app/`)
 
-| Befehl | Zweck |
+| Command | Purpose |
 | --- | --- |
-| `npm run dev` | Vite-Dev-Server + Gemini-CLI-Bridge |
-| `npm run build` | TypeScript-Check + Produktions-Bundle (`app/dist`) |
-| `npm run preview` | Gebautes Bundle auf Port 3000 **mit** CLI-Bridge |
+| `npm run dev` | Vite dev server + Gemini CLI bridge |
+| `npm run build` | TypeScript check + production bundle (`app/dist`) |
+| `npm run preview` | Built bundle on port 3000 **with** CLI bridge |
 | `npm test` | Vitest |
-| `npm run lint` | ESLint (`src` und `server`) |
+| `npm run lint` | ESLint (`src` and `server`) |
 
-CI (`.github/workflows/ci.yml`): `npm ci`, Tests, `tsc --noEmit`, Lint.
+CI (`.github/workflows/ci.yml`): `npm ci`, tests, `tsc --noEmit`, lint.
 
-## Datenschutz
+## Privacy
 
-- **Einwilligung vor dem Mikrofon:** Live-Aufnahme und Diktat starten erst nach bestätigter Checkbox. Aufnahmen nichtöffentlicher Gespräche ohne Einwilligung können nach **§ 201 StGB** strafbar sein. Eine globale Einwilligung kann in den Einstellungen gespeichert werden.
-- **Lokal:** Call-Metadaten und Transkripte in `localStorage`; **Audio in IndexedDB**. Beides unverschlüsselt im Browser, nicht in der Cloud dieses Repos.
-- **Google Gemini:** Audio und Transkripte gehen zur Analyse an die lokale Gemini CLI oder (falls gesetzt) an die Google Generative Language API. Es gibt **keine** technische Garantie, dass Google die Daten nicht für Modelltraining nutzt — siehe Anbieterbedingungen.
-- **Upload-Limit:** ca. **15 MB** pro Datei (Browser-/Base64-Pfad).
-- **Löschen:** einzelne Calls oder alle lokalen Daten in den Einstellungen; optional Audio nach Transkription entfernen.
-- API-Schlüssel bleiben lokal und sind nicht verschlüsselt.
+- **Consent before the microphone:** Live recording and dictation start only after a confirmed checkbox. Recording non-public conversations without consent can be a criminal offence under **§ 201 StGB**. A global consent flag can be stored in Settings.
+- **Local:** Call metadata and transcripts in `localStorage`; **audio in IndexedDB**. Both are unencrypted in the browser, not in a cloud belonging to this repo.
+- **Google Gemini:** Audio and transcripts are sent for analysis to the local Gemini CLI or (if set) to the Google Generative Language API. There is **no** technical guarantee that Google will not use the data for model training — see the provider terms.
+- **Upload limit:** about **15 MB** per file (browser/Base64 path).
+- **Deletion:** individual calls or all local data in Settings; optionally remove audio after transcription.
+- API keys stay local and are not encrypted.

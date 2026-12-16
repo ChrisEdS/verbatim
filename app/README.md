@@ -1,3 +1,3 @@
 # CallSummarizer
 
-Dokumentation (Schnellstart, Scripts, Datenschutz): **[README im Repo-Root](../README.md)**.
+Documentation (quick start, scripts, privacy): **[README in the repo root](../README.md)**.

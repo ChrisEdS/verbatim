@@ -319,6 +319,9 @@ code {
   padding-top: 0.35rem;
   border-top: 1px solid rgba(226, 253, 150, 0.12);
   flex-shrink: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 .sidebar-backdrop {
@@ -408,6 +411,19 @@ code {
   color: #ffffff;
   background: rgba(81, 178, 170, 0.18);
   border-color: rgba(81, 178, 170, 0.35);
+}
+
+.nav-actions.nav-footer .lang-toggle {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.nav-actions.nav-footer .btn-icon {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  padding: 0;
 }
 
 .nav-actions .btn-primary {
@@ -981,18 +997,22 @@ code {
   margin-left: 0.1rem;
 }
 
-.todo-view-toggle {
+.todo-view-toggle,
+.calls-view-toggle {
   display: inline-flex;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   padding: 2px;
   gap: 2px;
+  flex-shrink: 0;
 }
 
-.todo-view-toggle button {
+.todo-view-toggle button,
+.calls-view-toggle button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem;
   padding: 0.35rem 0.65rem;
   border-radius: 6px;
@@ -1001,9 +1021,113 @@ code {
   font-size: 0.78rem;
 }
 
-.todo-view-toggle button.is-active {
+.todo-view-toggle button.is-active,
+.calls-view-toggle button.is-active {
   background: var(--teal);
   color: var(--navy);
+}
+
+.calls-view-toggle button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.calls-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.call-list-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.call-list-row:last-child {
+  border-bottom: none;
+}
+
+.call-list-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(10rem, 2.2fr) auto minmax(4rem, 1fr) auto auto;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding: 0.55rem 0.85rem;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  color: inherit;
+  min-height: 52px;
+}
+
+.call-list-main:hover {
+  background: var(--bg-card-hover);
+}
+
+.call-list-row:hover {
+  background: var(--bg-card-hover);
+}
+
+.call-list-row .call-delete-btn {
+  align-self: center;
+  margin-right: 0.35rem;
+  flex-shrink: 0;
+}
+
+.call-list-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.call-list-title > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-list-title .badge {
+  flex-shrink: 0;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.65rem;
+}
+
+.call-list-datetime {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+
+.call-list-meta,
+.call-list-todos {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.call-list-people {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.call-list-main .badge {
+  justify-self: start;
 }
 
 .todo-board {
@@ -1901,7 +2025,8 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
-.call-card-button:focus-visible {
+.call-card-button:focus-visible,
+.call-list-main:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -2142,6 +2267,46 @@ select:focus-visible,
   .filter-group select {
     flex: 1;
     min-width: 0;
+  }
+
+  .calls-view-toggle {
+    width: 100%;
+  }
+
+  .calls-view-toggle button {
+    flex: 1;
+  }
+
+  .call-list-main {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "title status"
+      "meta todos"
+      "people people";
+    gap: 0.2rem 0.75rem;
+    padding: 0.7rem 0.85rem;
+  }
+
+  .call-list-title {
+    grid-area: title;
+  }
+
+  .call-list-status {
+    grid-area: status;
+    justify-self: end;
+  }
+
+  .call-list-datetime {
+    grid-area: meta;
+  }
+
+  .call-list-todos {
+    grid-area: todos;
+    justify-self: end;
+  }
+
+  .call-list-people {
+    grid-area: people;
   }
 
   .modal-overlay {

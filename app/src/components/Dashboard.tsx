@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CallRecord } from '../types';
-import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon } from './Icons';
+import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon, ListIcon, GridIcon } from './Icons';
 import { translations, UiLanguage } from '../data/translations';
 import { formatCallDuration } from '../services/calls';
-import { formatParticipant } from '../services/participants';
+import { formatParticipant, formatParticipantList } from '../services/participants';
+import { DASHBOARD_VIEW_KEY, loadJson, saveJson } from '../services/storage';
 
 interface DashboardProps {
   calls: CallRecord[];
@@ -13,6 +14,11 @@ interface DashboardProps {
 }
 
 type StatusFilter = 'all' | 'open' | 'done';
+type DashboardView = 'grid' | 'list';
+
+function loadDashboardView(): DashboardView {
+  return loadJson<string>(DASHBOARD_VIEW_KEY, 'grid') === 'list' ? 'list' : 'grid';
+}
 
 export const Dashboard: React.FC<DashboardProps> = ({
   calls,
@@ -25,7 +31,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [languageFilter, setLanguageFilter] = useState<'all' | 'de' | 'en'>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [view, setView] = useState<DashboardView>(loadDashboardView);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const setDashboardView = (next: DashboardView) => {
+    setView(next);
+    try {
+      saveJson(DASHBOARD_VIEW_KEY, next);
+    } catch {
+      /* ignore quota on a tiny preference */
+    }
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -63,6 +79,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
     return matchesSearch && matchesLang && matchesStatus;
   });
+
+  const callStatus = (call: CallRecord) => {
+    const total = call.actionItems.length;
+    const pending = call.actionItems.filter(todo => !todo.completed).length;
+    if (total === 0) return { label: t.statusNone, className: 'badge badge-muted' };
+    if (pending > 0) return { label: t.statusOpen, className: 'badge badge-orange' };
+    return { label: t.statusDone, className: 'badge badge-green' };
+  };
 
   return (
     <div>
@@ -136,12 +160,83 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <option value="done">{t.filterDoneTodos}</option>
           </select>
         </div>
+
+        <div className="calls-view-toggle" role="group" aria-label={t.viewToggle}>
+          <button
+            type="button"
+            className={view === 'grid' ? 'is-active' : ''}
+            onClick={() => setDashboardView('grid')}
+            aria-pressed={view === 'grid'}
+            aria-label={t.viewCardsAria}
+            title={t.viewCards}
+          >
+            <GridIcon size={16} />
+            <span>{t.viewCards}</span>
+          </button>
+          <button
+            type="button"
+            className={view === 'list' ? 'is-active' : ''}
+            onClick={() => setDashboardView('list')}
+            aria-pressed={view === 'list'}
+            aria-label={t.viewListAria}
+            title={t.viewList}
+          >
+            <ListIcon size={16} />
+            <span>{t.viewList}</span>
+          </button>
+        </div>
       </div>
 
       {filteredCalls.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '4rem 1rem', color: 'var(--text-muted)' }}>
           <p style={{ fontSize: '1.1rem', marginBottom: '0.5rem' }}>{t.noCallsFound}</p>
           <p style={{ fontSize: '0.875rem' }}>{t.noCallsHint}</p>
+        </div>
+      ) : view === 'list' ? (
+        <div className="calls-list" role="list" aria-label={t.recordedCalls}>
+          {filteredCalls.map(call => {
+            const pendingTodos = call.actionItems.filter(todo => !todo.completed).length;
+            const people = formatParticipantList(call.participants);
+            const status = callStatus(call);
+
+            return (
+              <div key={call.id} className="call-list-row" role="listitem">
+                <button
+                  type="button"
+                  className="call-list-main"
+                  onClick={() => onSelectCall(call.id)}
+                  aria-label={`${t.openCall}: ${call.title}`}
+                >
+                  <div className="call-list-title">
+                    <span>{call.title}</span>
+                    {call.isSample && (
+                      <span className="badge badge-muted">{tc.sampleBadge}</span>
+                    )}
+                  </div>
+                  <span className="call-list-datetime">
+                    <span className="call-list-meta">{call.date}</span>
+                    <span className="call-list-meta">{formatCallDuration(call)}</span>
+                  </span>
+                  <span className="call-list-people" title={people || undefined}>
+                    {people || '—'}
+                  </span>
+                  <span className="call-list-todos">
+                    {pendingTodos} {t.todosCount}
+                  </span>
+                  <span className={`call-list-status ${status.className}`}>{status.label}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon call-delete-btn"
+                  title={t.deleteCall}
+                  aria-label={t.deleteCall}
+                  onClick={e => onDeleteCall(call.id, e)}
+                >
+                  <TrashIcon size={14} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="calls-grid">
