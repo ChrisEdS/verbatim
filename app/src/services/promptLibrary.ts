@@ -215,7 +215,7 @@ export function createPromptRecord(input: NewPromptInput, now = new Date().toISO
   const content = input.content;
   const prompt: LibraryPrompt = {
     id,
-    title: input.title.trim() || 'Ohne Titel',
+    title: input.title.trim(),
     description: (input.description || '').trim(),
     content,
     variables: input.variables?.length

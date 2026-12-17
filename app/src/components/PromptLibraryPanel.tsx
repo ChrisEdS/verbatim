@@ -72,12 +72,69 @@ interface PromptLibraryPanelProps {
   onOpenTests?: () => void;
 }
 
-function tagsFromInput(value: string): string[] {
-  return value
-    .split(',')
-    .map(item => item.trim())
-    .filter(Boolean);
+function addUnique(list: string[], value: string): string[] {
+  const next = value.trim();
+  if (!next || list.includes(next)) return list;
+  return [...list, next];
 }
+
+const LibraryValuePicker: React.FC<{
+  label: string;
+  options: string[];
+  onChoose: (value: string) => void;
+  onRemove: (value: string) => void;
+  removeLabel: string;
+  addPlaceholder: string;
+}> = ({ label, options, onChoose, onRemove, removeLabel, addPlaceholder }) => {
+  const [draft, setDraft] = useState('');
+
+  const submitNew = () => {
+    const next = draft.trim();
+    if (!next) return;
+    onChoose(next);
+    setDraft('');
+  };
+
+  return (
+    <details className="prompt-studio-picker">
+      <summary>{label}</summary>
+      <ul>
+        {options.map(value => (
+          <li key={value}>
+            <button type="button" onClick={() => onChoose(value)}>
+              {value}
+            </button>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={`${removeLabel}: ${value}`}
+              title={removeLabel}
+              onClick={() => onRemove(value)}
+            >
+              <TrashIcon size={14} />
+            </button>
+          </li>
+        ))}
+        <li className="prompt-studio-picker-add">
+          <input
+            value={draft}
+            onChange={e => setDraft(e.target.value)}
+            placeholder={addPlaceholder}
+            aria-label={addPlaceholder}
+            onKeyDown={event => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              submitNew();
+            }}
+          />
+          <button type="button" className="btn-icon" onClick={submitNew} aria-label={addPlaceholder}>
+            <PlusIcon size={14} />
+          </button>
+        </li>
+      </ul>
+    </details>
+  );
+};
 
 export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
   uiLanguage,
@@ -180,7 +237,7 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
 
   const createNew = () => {
     const created = createPromptRecord({
-      title: t.newPrompt,
+      title: '',
       content: '',
       language: uiLanguage,
       targetModel: settings.geminiModel || '',
@@ -376,7 +433,11 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
             <div className="prompt-studio-editor-head">
               <label className="prompt-studio-title-field">
                 {t.fieldTitle}
-                <input value={selected.title} onChange={e => patchSelected({ title: e.target.value })} />
+                <input
+                  value={selected.title}
+                  onChange={e => patchSelected({ title: e.target.value })}
+                  placeholder={t.newPrompt}
+                />
               </label>
               <div className="prompt-studio-iconbar">
                 <button type="button" className="btn-icon" onClick={duplicateSelected} title={t.duplicate} aria-label={t.duplicate}>
@@ -415,17 +476,65 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
                 <input value={selected.description} onChange={e => patchSelected({ description: e.target.value })} />
               </label>
               <div className="prompt-studio-filters">
-                <label>
+                <div>
                   {t.fieldTags}
-                  <input
-                    value={selected.tags.join(', ')}
-                    onChange={e => patchSelected({ tags: tagsFromInput(e.target.value) })}
-                  />
-                </label>
-                <label>
+                  <div className="prompt-studio-pickers">
+                    {selected.tags.length > 0 && (
+                      <div className="prompt-studio-meta" style={{ marginTop: 0 }}>
+                        {selected.tags.map(tag => (
+                          <button
+                            key={tag}
+                            type="button"
+                            className="prompt-studio-chip prompt-studio-chip-btn"
+                            onClick={() => patchSelected({ tags: selected.tags.filter(item => item !== tag) })}
+                            aria-label={`${t.delete}: ${tag}`}
+                          >
+                            {tag}
+                            <XIcon size={10} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <LibraryValuePicker
+                      label={t.addTag}
+                      options={selectOptions('tag')}
+                      removeLabel={t.delete}
+                      addPlaceholder={t.newTag}
+                      onChoose={value => patchSelected({ tags: addUnique(selected.tags, value) })}
+                      onRemove={tag => {
+                        if (!window.confirm(t.removeOption(tag))) return;
+                        persist(
+                          prompts.map(item => ({
+                            ...item,
+                            tags: item.tags.filter(value => value !== tag)
+                          })),
+                          versions
+                        );
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
                   {t.fieldCategory}
-                  <input value={selected.category} onChange={e => patchSelected({ category: e.target.value })} />
-                </label>
+                  <div className="prompt-studio-pickers">
+                    <LibraryValuePicker
+                      label={selected.category || t.chooseCategory}
+                      options={selectOptions('category')}
+                      removeLabel={t.delete}
+                      addPlaceholder={t.newCategory}
+                      onChoose={value => patchSelected({ category: value })}
+                      onRemove={category => {
+                        if (!window.confirm(t.removeOption(category))) return;
+                        persist(
+                          prompts.map(item =>
+                            item.category === category ? { ...item, category: '' } : item
+                          ),
+                          versions
+                        );
+                      }}
+                    />
+                  </div>
+                </div>
                 <label>
                   {t.fieldLanguage}
                   <select
@@ -438,21 +547,19 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
                 </label>
                 <div className="prompt-studio-field">
                   <label>
-                    <span className="prompt-studio-label-row">
-                      {t.technique}
-                      <PromptTechniqueHelp uiLanguage={uiLanguage} includeAuto={false} />
-                    </span>
-                    <select
-                      value={selected.technique}
-                      aria-label={t.technique}
-                      onChange={e =>
-                        patchSelected({ technique: isPromptTechnique(e.target.value) ? e.target.value : 'zero-shot' })
-                      }
-                    >
-                      {PROMPT_TECHNIQUES.map(id => (
-                        <option key={id} value={id} title={techniqueHintText(t, id)}>{techniqueLabel(id)}</option>
-                      ))}
-                    </select>
+                    <PromptTechniqueHelp uiLanguage={uiLanguage} includeAuto={false}>
+                      <select
+                        value={selected.technique}
+                        aria-label={t.technique}
+                        onChange={e =>
+                          patchSelected({ technique: isPromptTechnique(e.target.value) ? e.target.value : 'zero-shot' })
+                        }
+                      >
+                        {PROMPT_TECHNIQUES.map(id => (
+                          <option key={id} value={id} title={techniqueHintText(t, id)}>{techniqueLabel(id)}</option>
+                        ))}
+                      </select>
+                    </PromptTechniqueHelp>
                   </label>
                 </div>
               </div>

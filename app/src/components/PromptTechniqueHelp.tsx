@@ -36,7 +36,8 @@ export function techniqueLabelText(t: PromptStudioCopy, id: PromptTechnique): st
 export const PromptTechniqueHelp: React.FC<{
   uiLanguage: UiLanguage;
   includeAuto?: boolean;
-}> = ({ uiLanguage, includeAuto = true }) => {
+  children: React.ReactNode;
+}> = ({ uiLanguage, includeAuto = true, children }) => {
   const t = translations[uiLanguage].promptStudio;
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -52,18 +53,21 @@ export const PromptTechniqueHelp: React.FC<{
   }, [open]);
 
   return (
-    <span className="prompt-studio-help">
-      <button
-        type="button"
-        className="prompt-studio-help-btn"
-        aria-expanded={open}
-        aria-controls={panelId}
-        title={t.techniqueHelp}
-        aria-label={t.techniqueHelp}
-        onClick={() => setOpen(value => !value)}
-      >
-        ?
-      </button>
+    <>
+      <span className="prompt-studio-label-row">
+        {t.technique}
+        <button
+          type="button"
+          className="prompt-studio-help-btn"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={t.techniqueHelp}
+          onClick={() => setOpen(value => !value)}
+        >
+          ?
+        </button>
+      </span>
+      {children}
       {open && (
         <div id={panelId} className="prompt-studio-help-panel" role="note">
           <p>{t.techniqueHelpIntro}</p>
@@ -77,6 +81,6 @@ export const PromptTechniqueHelp: React.FC<{
           </ul>
         </div>
       )}
-    </span>
+    </>
   );
 };

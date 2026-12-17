@@ -206,21 +206,19 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
         </div>
         <div className="prompt-studio-field">
           <label>
-            <span className="prompt-studio-label-row">
-              {t.technique}
-              <PromptTechniqueHelp uiLanguage={uiLanguage} includeAuto />
-            </span>
-            <select
-              value={draft.technique}
-              aria-label={t.technique}
-              onChange={e => persist({ ...draft, technique: e.target.value as PromptTechnique })}
-            >
-              {TECHNIQUE_IDS.map(id => (
-                <option key={id} value={id} title={techniqueHintText(t, id)}>
-                  {techniqueLabel(id)}
-                </option>
-              ))}
-            </select>
+            <PromptTechniqueHelp uiLanguage={uiLanguage} includeAuto>
+              <select
+                value={draft.technique}
+                aria-label={t.technique}
+                onChange={e => persist({ ...draft, technique: e.target.value as PromptTechnique })}
+              >
+                {TECHNIQUE_IDS.map(id => (
+                  <option key={id} value={id} title={techniqueHintText(t, id)}>
+                    {techniqueLabel(id)}
+                  </option>
+                ))}
+              </select>
+            </PromptTechniqueHelp>
           </label>
         </div>
         <label>
