@@ -7,7 +7,6 @@ import {
   FileTextIcon,
   HomeIcon,
   MenuIcon,
-  MicIcon,
   PlusIcon,
   ScissorsIcon,
   SettingsIcon,
@@ -16,7 +15,9 @@ import {
   TypeIcon,
   WandIcon,
   EraserIcon,
-  XIcon
+  PromptStudioIcon,
+  XIcon,
+  VerbatimMark
 } from './Icons';
 
 interface SidebarProps {
@@ -62,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { view: 'style', label: t.style, icon: <TypeIcon size={16} /> },
     { view: 'scratchpad', label: t.scratchpad, icon: <WandIcon size={16} /> },
     { view: 'aiStyle', label: t.aiStyle, icon: <EraserIcon size={16} /> },
+    { view: 'promptStudio', label: t.promptStudio, icon: <PromptStudioIcon size={16} /> },
     { view: 'settings', label: t.settings, icon: <SettingsIcon size={16} /> }
   ];
 
@@ -89,9 +91,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
         <div className="brand-container" onClick={() => go('home')} style={{ padding: 0 }}>
           <div className="brand-icon">
-            <MicIcon size={16} />
+            <VerbatimMark size={16} />
           </div>
-          <span className="brand-title">CallSummarizer</span>
+          <span className="brand-title">Verbatim</span>
         </div>
         <button className="btn-icon" onClick={openNewCallModal} title={t.newCall} style={{ borderColor: 'rgba(229,229,229,0.18)', color: '#fff' }}>
           <PlusIcon size={16} />
@@ -104,9 +106,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="navbar-inner">
           <div className="brand-container" onClick={() => go('home')}>
             <div className="brand-icon">
-              <MicIcon size={18} />
+              <VerbatimMark size={18} />
             </div>
-            <span className="brand-title">CallSummarizer</span>
+            <span className="brand-title">Verbatim</span>
             <button
               className="btn-icon hide-on-desktop"
               onClick={() => setMobileOpen(false)}

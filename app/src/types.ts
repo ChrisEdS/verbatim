@@ -90,7 +90,95 @@ export type AppView =
   | 'style'
   | 'scratchpad'
   | 'aiStyle'
+  | 'promptStudio'
   | 'settings';
+
+export type PromptSource = 'own' | 'import';
+
+export type PromptTechnique =
+  | 'auto'
+  | 'zero-shot'
+  | 'few-shot'
+  | 'chain-of-thought'
+  | 'self-consistency'
+  | 'prompt-chaining';
+
+export type PromptWriterMode = 'write' | 'improve';
+
+export type PromptStudioTab = 'writer' | 'library' | 'tests';
+
+export interface PromptVariable {
+  name: string;
+  description?: string;
+}
+
+export interface PromptLabels {
+  production?: string;
+  draft?: string;
+}
+
+export interface LibraryPrompt {
+  id: string;
+  title: string;
+  description: string;
+  content: string;
+  variables: PromptVariable[];
+  tags: string[];
+  category: string;
+  language: UiLanguage;
+  targetModel: string;
+  technique: PromptTechnique;
+  source: PromptSource;
+  licenseNote: string;
+  favorite: boolean;
+  createdAt: string;
+  updatedAt: string;
+  currentVersionId: string;
+  labels: PromptLabels;
+}
+
+export interface PromptVersion {
+  id: string;
+  promptId: string;
+  version: number;
+  title: string;
+  description: string;
+  content: string;
+  variables: PromptVariable[];
+  tags: string[];
+  category: string;
+  language: UiLanguage;
+  targetModel: string;
+  technique: PromptTechnique;
+  changeNote: string;
+  createdAt: string;
+}
+
+export interface PromptTestCase {
+  id: string;
+  promptId?: string;
+  name: string;
+  inputs: Record<string, string>;
+  expected?: string;
+  createdAt: string;
+}
+
+export interface PromptStudioSettings {
+  schemaVersion: 1;
+  starterPacksEnabled: boolean;
+  tokenLimitPerRun: number;
+}
+
+export interface PromptWriterDraft {
+  mode: PromptWriterMode;
+  task: string;
+  targetModel: string;
+  tone: string;
+  outputFormat: string;
+  examples: string;
+  technique: PromptTechnique;
+  existingPrompt: string;
+}
 
 export type AiStyleLevel = 1 | 2 | 3;
 
