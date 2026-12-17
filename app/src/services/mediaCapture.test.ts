@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { appendRecognitionResults, mergeLiveTranscript, micAccessErrorMessage } from './mediaCapture';
 
+function speechResult(isFinal: boolean, transcript: string) {
+  return { isFinal, length: 1, 0: { transcript } };
+}
+
 describe('appendRecognitionResults', () => {
   it('keeps earlier finals when Chrome sends only the newest phrase', () => {
     const first = appendRecognitionResults('', {
       resultIndex: 0,
-      results: [{ isFinal: true, 0: { transcript: 'Wir starten die Edition' } }]
+      results: [speechResult(true, 'Wir starten die Edition')]
     });
     const restarted = appendRecognitionResults(first.committed, {
       resultIndex: 0,
-      results: [{ isFinal: true, 0: { transcript: 'und sprechen weiter' } }]
+      results: [speechResult(true, 'und sprechen weiter')]
     });
 
     expect(restarted.committed).toBe('Wir starten die Edition und sprechen weiter');
@@ -21,8 +25,8 @@ describe('appendRecognitionResults', () => {
     const next = appendRecognitionResults(committed, {
       resultIndex: 1,
       results: [
-        { isFinal: true, 0: { transcript: 'Wir starten die Edition' } },
-        { isFinal: false, 0: { transcript: 'heute' } }
+        speechResult(true, 'Wir starten die Edition'),
+        speechResult(false, 'heute')
       ]
     });
 
