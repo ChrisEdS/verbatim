@@ -261,8 +261,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     setIsUpdatingSummary(true);
     try {
       const result = await analyzeCallWithGemini({
-        apiKey: settings?.geminiApiKey || '',
-        model: settings?.geminiModel,
+        settings,
         language: activeLanguage,
         title: call.title,
         participants: participantLabels(call.participants),
@@ -307,8 +306,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     setStripBusy(true);
     try {
       const result = await stripAiStyleFromSummary({
-        apiKey: settings?.geminiApiKey || '',
-        model: settings?.geminiModel,
+        settings,
         summary: call.summary,
         level: stripLevel,
         tone: style.tone,
@@ -347,8 +345,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     setStripBusy(true);
     try {
       const result = await stripAiStyle({
-        apiKey: settings?.geminiApiKey || '',
-        model: settings?.geminiModel,
+        settings,
         text: salesforceDraft,
         level: stripLevel,
         tone: style.tone,
@@ -458,8 +455,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     setIsTranslating(true);
     try {
       const translated = await translateCallWithGemini({
-        apiKey: settings?.geminiApiKey || '',
-        model: settings?.geminiModel,
+        settings,
         targetLanguage: nextLanguage,
         summary: call.summary,
         actionItems: call.actionItems

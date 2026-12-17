@@ -136,9 +136,10 @@ function applyVersionSnapshot(prompt: LibraryPrompt, version: PromptVersion, now
   };
 }
 
-export function loadPromptLibrary(): LibraryPrompt[] {
-  const stored = loadJson<LibraryStore | LibraryPrompt[] | null>(PROMPT_LIBRARY_KEY, null);
-  const now = new Date().toISOString();
+export function normalizeStoredPrompts(
+  stored: LibraryStore | LibraryPrompt[] | null,
+  now = new Date().toISOString()
+): { prompts: LibraryPrompt[]; rawCount: number } {
   const rawList = Array.isArray(stored)
     ? stored
     : stored && Array.isArray(stored.prompts)
@@ -147,7 +148,18 @@ export function loadPromptLibrary(): LibraryPrompt[] {
   const prompts = rawList
     .map(item => normalizePrompt(item, now))
     .filter((item): item is LibraryPrompt => Boolean(item));
+  return { prompts, rawCount: rawList.length };
+}
+
+export function loadPromptLibrary(): LibraryPrompt[] {
+  const stored = loadJson<LibraryStore | LibraryPrompt[] | null>(PROMPT_LIBRARY_KEY, null);
+  const now = new Date().toISOString();
+  const { prompts, rawCount } = normalizeStoredPrompts(stored, now);
   if (prompts.length === 0) {
+    if (rawCount > 0) {
+      console.warn('Prompt library could not be read. Stored entries were left unchanged.');
+      return [];
+    }
     const seed = klartextLibraryPrompt(now);
     const next = [seed];
     savePromptLibrary(next);
@@ -160,7 +172,7 @@ export function loadPromptLibrary(): LibraryPrompt[] {
     }
     return next;
   }
-  if (!prompts.some(item => item.id === KLARTEXT_PROMPT_ID) && rawList.length === 0) {
+  if (!prompts.some(item => item.id === KLARTEXT_PROMPT_ID) && rawCount === 0) {
     return prompts;
   }
   return prompts;

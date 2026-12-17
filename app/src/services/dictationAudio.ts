@@ -2,7 +2,17 @@ const DB_NAME = 'call_summarizer_dictation_audio';
 const STORE = 'blobs';
 const VERSION = 1;
 
+let persistentStorageRequested = false;
+
+function requestPersistentStorage(): void {
+  if (persistentStorageRequested) return;
+  persistentStorageRequested = true;
+  if (typeof navigator === 'undefined' || !navigator.storage?.persist) return;
+  void navigator.storage.persist();
+}
+
 function openDb(): Promise<IDBDatabase> {
+  requestPersistentStorage();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, VERSION);
     request.onupgradeneeded = () => {

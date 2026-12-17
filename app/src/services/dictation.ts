@@ -6,7 +6,7 @@ import {
   ScratchNote,
   Snippet
 } from '../types';
-import { loadJson, saveJson } from './storage';
+import { loadJson, removeStored, saveJson } from './storage';
 
 const KEYS = {
   dictations: 'call_summarizer_dictations',
@@ -15,6 +15,37 @@ const KEYS = {
   style: 'call_summarizer_dictation_style',
   scratch: 'call_summarizer_scratch'
 };
+
+export const DICTATION_DRAFT_META_KEY = 'call_summarizer_dictation_draft_meta';
+export const DICTATION_DRAFT_AUDIO_KEY = 'call_summarizer_dictation_draft_audio';
+
+export interface DictationDraftMeta {
+  id: string;
+  rawText: string;
+  mimeType: string;
+  bytes: number;
+  savedAt: number;
+}
+
+export function loadDictationDraftMeta(): DictationDraftMeta | null {
+  const meta = loadJson<DictationDraftMeta | null>(DICTATION_DRAFT_META_KEY, null);
+  if (!meta || typeof meta.id !== 'string' || !meta.id) return null;
+  return {
+    id: meta.id,
+    rawText: typeof meta.rawText === 'string' ? meta.rawText : '',
+    mimeType: typeof meta.mimeType === 'string' ? meta.mimeType : 'audio/webm',
+    bytes: Number(meta.bytes) || 0,
+    savedAt: Number(meta.savedAt) || 0
+  };
+}
+
+export function saveDictationDraftMeta(meta: DictationDraftMeta): void {
+  saveJson(DICTATION_DRAFT_META_KEY, meta);
+}
+
+export function clearDictationDraftMeta(): void {
+  removeStored(DICTATION_DRAFT_META_KEY);
+}
 
 export const DEFAULT_DICTATION_STYLE: DictationStyleSettings = {
   tone: 'formal',

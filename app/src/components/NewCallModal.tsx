@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { CallRecord, AppSettings, CallParticipant, MeetingTemplate, SummaryFocus } from '../types';
 import { ParticipantEditor } from './ParticipantEditor';
 import { compactParticipants, firstParticipantName, participantLabels } from '../services/participants';
-import { GeminiModelSelect } from './GeminiModelSelect';
+import { ModelField } from './ModelField';
+import { modelForProvider, modelPatchForProvider, normalizeAiProvider, providerIsReady } from '../data/aiProviders';
 import { CollapseIcon, ExpandIcon, UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
 import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
 import { useInNoteSearch } from '../hooks/useInNoteSearch';
@@ -14,11 +15,13 @@ import {
   GeminiCliStatus,
   GeminiError,
   getGeminiCliStatus,
-  MAX_INLINE_BYTES
+  MAX_INLINE_BYTES,
+  MAX_INLINE_MB
 } from '../services/gemini';
 import { micAccessErrorMessage } from '../services/mediaCapture';
 import { parseTranscriptContent, formatClock } from '../services/transcript';
 import { saveAudioBlob } from '../services/dictationAudio';
+import { purgeCallAudio } from '../services/calls';
 import {
   clearLiveRecording,
   getLiveSnapshot,
@@ -38,6 +41,7 @@ interface NewCallModalProps {
   onClose: () => void;
   onRequestOpen?: () => void;
   onCallCreated: (newCall: CallRecord) => void;
+  onUpdateCall?: (call: CallRecord) => void;
   onUpdateSettings?: (patch: Partial<AppSettings>) => void;
   settings?: AppSettings;
   uiLanguage?: UiLanguage;
@@ -65,6 +69,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   onClose,
   onRequestOpen,
   onCallCreated,
+  onUpdateCall,
   onUpdateSettings,
   settings,
   uiLanguage = 'de',
@@ -73,6 +78,9 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 }) => {
   const t = translations[uiLanguage].newCall;
   const tc = translations[uiLanguage].common;
+  const uploadLimitLabel = String(MAX_INLINE_MB);
+  const uploadMaxError = tc.uploadMaxSize.replace('{n}', uploadLimitLabel);
+  const dropFormatsLabel = t.dropFormats.replace('{n}', uploadLimitLabel);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>('upload');
   const [title, setTitleState] = useState('');
@@ -142,7 +150,16 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     void getGeminiCliStatus().then(setCliStatus);
   }, [isOpen]);
 
-  const cliReady = Boolean(cliStatus?.authenticated || settings?.geminiApiKey?.trim());
+  const providerReady = providerIsReady(settings, Boolean(cliStatus?.authenticated));
+  const provider = normalizeAiProvider(settings?.aiProvider);
+  const ts = translations[uiLanguage].settings;
+  const consentCopy = `${t.gdprText} ${
+    provider === 'openai'
+      ? ts.audioNoticeOpenAi
+      : provider === 'anthropic' || provider === 'local'
+        ? ts.audioNoticeTextOnly
+        : ts.audioNoticeGemini
+  }`;
   const liveSources = useMemo(() => [liveTranscript], [liveTranscript]);
   const liveSearch = useInNoteSearch({
     enabled: isOpen && activeTab === 'record' && (isRecording || Boolean(liveTranscript)),
@@ -168,6 +185,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
   const fileAudioUrlRef = useRef<string | null>(null);
   fileAudioUrlRef.current = fileAudioUrl;
+  const committedCallIdRef = useRef<string | null>(null);
+  const callCommittedRef = useRef(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -202,6 +221,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     setIsProcessing(false);
     setActiveTab('upload');
     setLiveFocus('both');
+    committedCallIdRef.current = null;
+    callCommittedRef.current = false;
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (transcriptInputRef.current) transcriptInputRef.current.value = '';
   }, [isOpen, openIntent, openNonce]);
@@ -225,7 +246,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
   const applyFile = (file: File) => {
     if (file.size > MAX_INLINE_BYTES) {
-      setProcessingError(tc.uploadMaxSize);
+      setProcessingError(uploadMaxError);
       return;
     }
     setProcessingError(null);
@@ -258,8 +279,9 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     try {
       await startLiveSession({
         lang: language,
+        settings,
         apiKey: settings?.geminiApiKey,
-        model: settings?.geminiModel
+        model: modelForProvider(settings)
       });
       setActiveTab('record');
     } catch (err) {
@@ -341,7 +363,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         return;
       }
       if (uploadedFile.size > MAX_INLINE_BYTES) {
-        setProcessingError(tc.uploadMaxSize);
+        setProcessingError(uploadMaxError);
         return;
       }
       audioSource = uploadedFile;
@@ -362,7 +384,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         audioSource = blob;
         audioMime = blob.type || live.mimeType || 'audio/webm;codecs=opus';
       } else if (blob && blob.size > MAX_INLINE_BYTES && !transcriptText) {
-        setProcessingError(tc.uploadMaxSize);
+        setProcessingError(uploadMaxError);
         return;
       }
       realDuration = Math.max(recordSeconds, 1);
@@ -381,26 +403,81 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       transcriptText = parsed.fullText;
     }
 
+    const focus = templateToFocus(template);
+    const callId = committedCallIdRef.current || `call-${Date.now()}`;
+    committedCallIdRef.current = callId;
+    const duration = realDuration || 1;
+    let audioKey: string | undefined;
+    if (audioSource) {
+      audioKey = `call-${callId}`;
+      try {
+        await saveAudioBlob(audioKey, audioSource);
+      } catch {
+        audioKey = undefined;
+      }
+    }
+
+    const liveTranscriptSegments = transcriptText
+      ? [
+          {
+            id: `${callId}-live`,
+            speaker: firstParticipantName(participantsList, language === 'de' ? 'Sprecher 1' : 'Speaker 1'),
+            startTime: 0,
+            endTime: duration,
+            text: transcriptText
+          }
+        ]
+      : [];
+    let storedCall: CallRecord = {
+      id: callId,
+      title: title.trim(),
+      date: callDate,
+      duration,
+      audioDurationFormatted: formatClock(duration),
+      audioKey,
+      participants: participantsList,
+      language,
+      status: 'processing',
+      summary: {
+        executiveSummary: '',
+        keyTopics: [],
+        decisions: [],
+        openQuestions: [],
+        nextSteps: []
+      },
+      actionItems: [],
+      transcript: parsedTranscript && parsedTranscript.length > 0 ? parsedTranscript : liveTranscriptSegments,
+      notes: privateNotes.trim() || undefined,
+      template,
+      summaryFocus: focus
+    };
+    if (callCommittedRef.current) onUpdateCall?.(storedCall);
+    else onCallCreated(storedCall);
+    callCommittedRef.current = true;
+    if (activeTab === 'record' && (audioKey || !audioSource)) {
+      await clearLiveRecording();
+    }
+
     setProcessingError(null);
     setIsProcessing(true);
     setProgressStage(
       audioSource
-        ? (uiLanguage === 'en' ? 'Sending audio to Gemini…' : 'Audio wird an Gemini gesendet…')
-        : (uiLanguage === 'en' ? 'Sending transcript to Gemini…' : 'Transkript wird an Gemini gesendet…')
+        ? (uiLanguage === 'en' ? 'Sending audio to the AI provider…' : 'Audio wird an den KI-Anbieter gesendet…')
+        : (uiLanguage === 'en' ? 'Sending transcript to the AI provider…' : 'Transkript wird an den KI-Anbieter gesendet…')
     );
 
     try {
       const audioPart = audioSource ? await fileToInlinePart(audioSource, audioMime) : undefined;
       setProgressStage(
         uiLanguage === 'en'
-          ? 'Gemini is transcribing and summarizing…'
-          : 'Gemini transkribiert und fasst zusammen…'
+          ? 'The model is transcribing and summarizing…'
+          : 'Das Modell transkribiert und fasst zusammen…'
       );
 
-      const focus = templateToFocus(template);
       const result = await analyzeCallWithGemini({
+        settings,
         apiKey: settings?.geminiApiKey || '',
-        model: settings?.geminiModel,
+        model: modelForProvider(settings),
         language,
         title: title.trim(),
         participants: participantLabels(participantsList),
@@ -418,42 +495,24 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       const durationFromTranscript = finalTranscript.length
         ? Math.max(...finalTranscript.map(seg => seg.endTime || 0))
         : 0;
-
-      const callId = 'call-' + Date.now();
-      let audioKey: string | undefined;
-      if (audioSource && !autoDeleteAudio) {
-        audioKey = `call-${callId}`;
-        try {
-          await saveAudioBlob(audioKey, audioSource);
-        } catch {
-          audioKey = undefined;
-        }
+      const finalDuration = realDuration || durationFromTranscript || duration;
+      if (autoDeleteAudio && audioKey) {
+        await purgeCallAudio(storedCall);
+        audioKey = undefined;
       }
-
-      const duration = realDuration || durationFromTranscript || 1;
-      const generatedCall: CallRecord = {
-        id: callId,
-        title: title.trim(),
-        date: callDate,
-        duration,
-        audioDurationFormatted: formatClock(duration),
+      storedCall = {
+        ...storedCall,
+        duration: finalDuration,
+        audioDurationFormatted: formatClock(finalDuration),
         audioKey,
-        participants: participantsList,
-        language,
         status: 'ready',
         summary: result.summary,
         actionItems: result.actionItems,
-        transcript: finalTranscript,
-        notes: privateNotes.trim() || undefined,
-        template,
-        summaryFocus: focus
+        transcript: finalTranscript
       };
+      onUpdateCall?.(storedCall);
 
       setIsProcessing(false);
-      if (activeTab === 'record') {
-        await clearLiveRecording();
-      }
-      onCallCreated(generatedCall);
       onClose();
     } catch (err) {
       const message =
@@ -464,6 +523,15 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
             : uiLanguage === 'en'
               ? 'The Gemini request failed.'
               : 'Die Gemini-Anfrage ist fehlgeschlagen.';
+      storedCall = {
+        ...storedCall,
+        status: 'ready',
+        summary: {
+          ...storedCall.summary,
+          executiveSummary: message
+        }
+      };
+      onUpdateCall?.(storedCall);
       setProcessingError(message);
       setIsProcessing(false);
     }
@@ -529,11 +597,21 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
             <h2 className="modal-title" id="new-call-title">
               {t.title}
             </h2>
-            {cliReady ? (
-              <span className="status-chip status-chip-success">Gemini CLI</span>
+            {providerReady ? (
+              <span className="status-chip status-chip-success">
+                {provider === 'gemini-cli'
+                  ? 'Gemini CLI'
+                  : provider === 'gemini-api'
+                    ? 'Gemini API'
+                    : provider === 'openai'
+                      ? 'OpenAI'
+                      : provider === 'anthropic'
+                        ? 'Anthropic'
+                        : (uiLanguage === 'en' ? 'Local model' : 'Lokales Modell')}
+              </span>
             ) : (
               <span className="status-chip status-chip-warning">
-                {uiLanguage === 'en' ? 'CLI not connected' : 'CLI nicht verbunden'}
+                {uiLanguage === 'en' ? 'AI provider not ready' : 'KI-Anbieter nicht bereit'}
               </span>
             )}
           </div>
@@ -633,7 +711,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                   {uploadedFile
                     ? `${(uploadedFile.size / (1024 * 1024)).toFixed(1)} MB • ${formatClock(fileDurationSec)}`
-                    : t.dropFormats}
+                    : dropFormatsLabel}
                 </p>
               </div>
             )}
@@ -781,7 +859,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                           checked={consentChecked}
                           onChange={e => setConsentChecked(e.target.checked)}
                         />
-                        <span>{t.gdprText}</span>
+                        <span>{consentCopy}</span>
                       </label>
                       <button
                         type="button"
@@ -924,25 +1002,26 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                     checked={consentChecked}
                     onChange={e => setConsentChecked(e.target.checked)}
                   />
-                  <span>{t.gdprText}</span>
+                  <span>{consentCopy}</span>
                 </label>
               )}
 
               <div className="modal-footer">
                 <span className="modal-footer-meta">
                   <SparklesIcon size={14} style={{ color: 'var(--accent)' }} />
-                  {cliReady ? (
+                  {providerReady ? (
                     <>
                       {uiLanguage === 'en' ? 'Model:' : 'Modell:'}
-                      <GeminiModelSelect
+                      <ModelField
                         compact
-                        value={settings?.geminiModel}
+                        settings={settings}
+                        value={modelForProvider(settings)}
                         uiLanguage={uiLanguage}
-                        onChange={geminiModel => onUpdateSettings?.({ geminiModel })}
+                        onChange={model => onUpdateSettings?.(modelPatchForProvider(provider, model))}
                       />
                     </>
                   ) : (
-                    <strong>{uiLanguage === 'en' ? 'Gemini CLI required' : 'Gemini CLI erforderlich'}</strong>
+                    <strong>{uiLanguage === 'en' ? 'Choose an AI provider in Settings' : 'KI-Anbieter in den Einstellungen wählen'}</strong>
                   )}
                 </span>
                 <div className="modal-footer-actions">

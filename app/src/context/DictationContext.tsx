@@ -10,21 +10,25 @@ import {
 } from '../types';
 import {
   applyLocalCleanup,
+  clearDictationDraftMeta,
   computeStreak,
   countWords,
+  DICTATION_DRAFT_AUDIO_KEY,
+  loadDictationDraftMeta,
   loadDictationStyle,
   loadDictations,
   loadDictionary,
   loadScratchNotes,
   loadSnippets,
   newId,
+  saveDictationDraftMeta,
   saveDictationStyle,
   saveDictations,
   saveDictionary,
   saveScratchNotes,
   saveSnippets
 } from '../services/dictation';
-import { deleteDictationAudio, saveDictationAudio } from '../services/dictationAudio';
+import { deleteDictationAudio, loadDictationAudio, saveDictationAudio } from '../services/dictationAudio';
 import { polishDictationWithGemini } from '../services/gemini';
 import {
   createRecorder,
@@ -127,6 +131,47 @@ export const DictationProvider: React.FC<{
   const chunksRef = useRef<Blob[]>([]);
   const mimeRef = useRef('audio/webm');
   const insertTargetRef = useRef<EventTarget | null>(null);
+  const draftIdRef = useRef('');
+  const dictationsRef = useRef(dictations);
+  dictationsRef.current = dictations;
+
+  const upsertDictation = useCallback((entry: Dictation) => {
+    const prev = dictationsRef.current;
+    const next = prev.some(item => item.id === entry.id)
+      ? prev.map(item => (item.id === entry.id ? { ...item, ...entry, createdAt: item.createdAt } : item))
+      : [entry, ...prev];
+    dictationsRef.current = next;
+    setDictations(next);
+    try {
+      saveDictations(next);
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  const checkpointDictation = useCallback(() => {
+    const id = draftIdRef.current;
+    if (!id || !isRecordingRef.current) return;
+    const blob = chunksRef.current.length
+      ? new Blob(chunksRef.current, { type: mimeRef.current || 'audio/webm' })
+      : null;
+    try {
+      saveDictationDraftMeta({
+        id,
+        rawText: liveTextRef.current,
+        mimeType: mimeRef.current || blob?.type || 'audio/webm',
+        bytes: blob?.size || 0,
+        savedAt: Date.now()
+      });
+    } catch (err) {
+      console.warn('Dictation draft meta failed', err);
+    }
+    if (blob && blob.size > 0) {
+      void saveDictationAudio(DICTATION_DRAFT_AUDIO_KEY, blob).catch(err => {
+        console.warn('Dictation draft audio failed', err);
+      });
+    }
+  }, []);
 
   useEffect(() => {
     try { saveDictations(dictations); } catch (err) { console.error(err); }
@@ -155,8 +200,7 @@ export const DictationProvider: React.FC<{
     setIsPolishing(true);
     try {
       return await polishDictationWithGemini({
-        apiKey: settings.geminiApiKey || '',
-        model: settings.geminiModel,
+        settings,
         language: uiLanguage,
         text: cleaned,
         tone: style.tone,
@@ -167,13 +211,14 @@ export const DictationProvider: React.FC<{
     } finally {
       setIsPolishing(false);
     }
-  }, [dictionary, snippets, style, uiLanguage, settings.geminiApiKey, settings.geminiModel]);
+  }, [dictionary, snippets, style, uiLanguage, settings]);
 
-  const persistDictation = useCallback(async (rawText: string, blob: Blob | null) => {
-    const displayText = await polishText(rawText);
-
-    const id = newId('dict');
+  const persistDictation = useCallback(async (rawText: string, blob: Blob | null, id: string) => {
     const audioKey = blob && blob.size > 0 ? `audio-${id}` : undefined;
+    if (!rawText.trim() && !audioKey) {
+      clearDictationDraftMeta();
+      return;
+    }
     if (audioKey && blob) {
       try {
         await saveDictationAudio(audioKey, blob);
@@ -186,16 +231,26 @@ export const DictationProvider: React.FC<{
       id,
       createdAt: new Date().toISOString(),
       rawText,
-      displayText: displayText || rawText,
+      displayText: rawText,
       audioKey
     };
-    setDictations(prev => [entry, ...prev]);
+    upsertDictation(entry);
+    clearDictationDraftMeta();
+    try {
+      await deleteDictationAudio(DICTATION_DRAFT_AUDIO_KEY);
+    } catch {
+      /* the copied audio is already on the dictation */
+    }
 
-    if (modeRef.current === 'insert' && (displayText || rawText)) {
-      insertAtFocusedField(displayText || rawText, insertTargetRef.current);
+    if (!rawText.trim()) return;
+    const displayText = await polishText(rawText);
+    const shown = displayText || rawText;
+    if (shown !== rawText) upsertDictation({ ...entry, displayText: shown });
+    if (modeRef.current === 'insert' && shown.trim()) {
+      insertAtFocusedField(shown, insertTargetRef.current);
     }
     insertTargetRef.current = null;
-  }, [polishText]);
+  }, [polishText, upsertDictation]);
 
   const stopRecording = useCallback(() => {
     if (!isRecordingRef.current) return;
@@ -206,10 +261,14 @@ export const DictationProvider: React.FC<{
 
     const finish = (blob: Blob | null) => {
       const text = liveTextRef.current.trim();
+      const id = draftIdRef.current || newId('dict');
       mediaRecorderRef.current = null;
       chunksRef.current = [];
-      if (text) {
-        void persistDictation(text, blob);
+      draftIdRef.current = '';
+      if (text || (blob && blob.size > 0)) {
+        void persistDictation(text, blob, id);
+      } else {
+        clearDictationDraftMeta();
       }
       setLiveText('');
       liveTextRef.current = '';
@@ -249,27 +308,35 @@ export const DictationProvider: React.FC<{
       });
       mediaStreamRef.current = stream;
       chunksRef.current = [];
+      draftIdRef.current = newId('dict');
+      isRecordingRef.current = true;
       const { recorder, mimeType } = createRecorder(stream, chunk => {
-        if (chunk.size > 0) chunksRef.current.push(chunk);
+        if (chunk.size > 0) {
+          chunksRef.current.push(chunk);
+          checkpointDictation();
+        }
       });
       mimeRef.current = mimeType;
       mediaRecorderRef.current = recorder;
+      checkpointDictation();
       recognitionRef.current = startSpeechRecognition({
         lang: uiLanguage,
         onResult: cleanText => {
           liveTextRef.current = cleanText;
           setLiveText(cleanText);
+          checkpointDictation();
         },
         onError: err => console.warn('SpeechRecognition error:', err)
       });
 
-      isRecordingRef.current = true;
       setIsRecording(true);
       if (!recordingConsentRef.current) {
         recordingConsentRef.current = true;
         onRecordingConsentChange?.(true);
       }
     } catch (err) {
+      isRecordingRef.current = false;
+      draftIdRef.current = '';
       recognitionRef.current?.stop();
       recognitionRef.current = null;
       stopTracks(mediaStreamRef.current);
@@ -280,17 +347,32 @@ export const DictationProvider: React.FC<{
       isStartingRef.current = false;
       setIsStarting(false);
     }
-  }, [uiLanguage, onRecordingConsentChange, stopRecording]);
+  }, [uiLanguage, onRecordingConsentChange, stopRecording, checkpointDictation]);
 
   useEffect(() => {
     if (!isRecording) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      checkpointDictation();
       event.preventDefault();
       event.returnValue = translations[uiLanguage].common.recordingLeaveWarning;
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isRecording, uiLanguage]);
+  }, [isRecording, uiLanguage, checkpointDictation]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const meta = loadDictationDraftMeta();
+    if (!meta || (!meta.rawText.trim() && meta.bytes <= 0)) return;
+    void (async () => {
+      const blob = meta.bytes > 0 ? await loadDictationAudio(DICTATION_DRAFT_AUDIO_KEY) : null;
+      if (cancelled || isRecordingRef.current) return;
+      await persistDictation(meta.rawText, blob, meta.id);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [persistDictation]);
 
   useEffect(() => {
     const isPtt = (event: KeyboardEvent) => {

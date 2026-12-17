@@ -15,6 +15,7 @@ import {
   savePromptStudioSettings
 } from '../services/promptStudio';
 import { addTokenUsage, EMPTY_TOKEN_USAGE, GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
+import { modelForProvider } from '../data/aiProviders';
 
 interface PromptTestsPanelProps {
   uiLanguage: UiLanguage;
@@ -105,8 +106,9 @@ export const PromptTestsPanel: React.FC<PromptTestsPanelProps> = ({ uiLanguage, 
         const result = await runPlayground({
           template: activePrompt.content,
           inputs: test.inputs,
+          appSettings: settings,
           apiKey: settings.geminiApiKey,
-          model: activePrompt.targetModel || settings.geminiModel,
+          model: activePrompt.targetModel || modelForProvider(settings),
           used
         });
         used = addTokenUsage(used, result.usage);

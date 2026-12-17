@@ -11,7 +11,7 @@ vi.mock('./mediaCapture', () => ({
 }));
 
 vi.mock('./gemini', () => ({
-  MAX_INLINE_BYTES: 15 * 1024 * 1024,
+  MAX_INLINE_BYTES: 100 * 1024 * 1024,
   fileToInlinePart: vi.fn(),
   transcribeRecordingAudio: vi.fn()
 }));
@@ -24,8 +24,9 @@ vi.mock('./dictationAudio', () => ({
 
 import { createRecorder, openMicStream, startSpeechRecognition } from './mediaCapture';
 import { fileToInlinePart, transcribeRecordingAudio } from './gemini';
-import { loadRecord } from './dictationAudio';
+import { loadRecord, saveRecord } from './dictationAudio';
 import {
+  LIVE_DRAFT_KEY,
   clearLiveRecording,
   getLiveSnapshot,
   hydrateLiveRecording,
@@ -36,6 +37,7 @@ import {
 const mockedOpenMic = vi.mocked(openMicStream);
 const mockedCreateRecorder = vi.mocked(createRecorder);
 const mockedLoadRecord = vi.mocked(loadRecord);
+const mockedSaveRecord = vi.mocked(saveRecord);
 const mockedTranscribe = vi.mocked(transcribeRecordingAudio);
 const mockedInline = vi.mocked(fileToInlinePart);
 const mockedSpeech = vi.mocked(startSpeechRecognition);
@@ -91,6 +93,29 @@ describe('live recording session persistence', () => {
     expect(mockedSpeech).toHaveBeenCalledTimes(1);
     expect(mockedCreateRecorder).toHaveBeenCalledTimes(1);
     expect(mockedTranscribe).not.toHaveBeenCalled();
+    expect(getLiveSnapshot().status).toBe('recording');
+  });
+
+  it('stores the audio blob as soon as the first chunk arrives', async () => {
+    let onData: (chunk: Blob) => void = () => {};
+    mockedOpenMic.mockResolvedValue({ getAudioTracks: () => [{ onended: null }] } as unknown as MediaStream);
+    mockedCreateRecorder.mockImplementation((_stream, onChunk) => {
+      onData = onChunk;
+      return {
+        recorder: { start: vi.fn(), state: 'recording', requestData: vi.fn() } as unknown as MediaRecorder,
+        mimeType: 'audio/webm;codecs=opus'
+      };
+    });
+
+    await startLiveSession({ lang: 'de' });
+    onData(new Blob([Uint8Array.from([9, 9, 9])], { type: 'audio/webm' }));
+    await new Promise(resolve => setTimeout(resolve, 30));
+
+    expect(mockedSaveRecord).toHaveBeenCalled();
+    const calls = mockedSaveRecord.mock.calls;
+    const [key, record] = calls[calls.length - 1] as [string, { blob: Blob }];
+    expect(key).toBe(LIVE_DRAFT_KEY);
+    expect(record.blob.size).toBeGreaterThan(0);
     expect(getLiveSnapshot().status).toBe('recording');
   });
 });

@@ -19,7 +19,12 @@ export interface PromptSyncAdapter {
 
 function assertNoSecrets(value: unknown): void {
   const text = JSON.stringify(value || {});
-  if (/AIza[0-9A-Za-z_-]{10,}/.test(text) || /x-goog-api-key/i.test(text)) {
+  if (
+    /AIza[0-9A-Za-z_-]{10,}/.test(text) ||
+    /x-goog-api-key/i.test(text) ||
+    /sk-ant-[A-Za-z0-9_-]{8,}/.test(text) ||
+    /sk-[A-Za-z0-9_-]{8,}/.test(text)
+  ) {
     throw new Error('Refusing to sync or trace a payload that looks like an API key.');
   }
 }

@@ -1,4 +1,4 @@
-import { PromptTestCase, PromptWriterDraft, PromptWriterResult } from '../types';
+import { AppSettings, PromptTestCase, PromptWriterDraft, PromptWriterResult } from '../types';
 import { addTokenUsage, EMPTY_TOKEN_USAGE, generateGeminiJson, TokenUsage } from './gemini';
 import { loadPromptStudioSettings } from './promptStudio';
 import { runPlayground, wouldExceedTokenLimit } from './promptPlayground';
@@ -60,6 +60,7 @@ export async function judgePromptPair(opts: {
   promptB: string;
   sampleOutputA?: string;
   sampleOutputB?: string;
+  appSettings?: AppSettings;
   apiKey?: string;
   model?: string;
 }): Promise<{ winner: 'A' | 'B' | 'tie'; reason: string; usage: TokenUsage }> {
@@ -73,6 +74,7 @@ export async function judgePromptPair(opts: {
     .filter(Boolean)
     .join('\n\n');
   const generated = await generateGeminiJson<{ winner?: string; reason?: string }>({
+    settings: opts.appSettings,
     apiKey: opts.apiKey,
     model: opts.model,
     systemInstruction: JUDGE_SYSTEM,
@@ -92,6 +94,7 @@ export async function runVariantElo(opts: {
   draft: PromptWriterDraft;
   count?: number;
   tests?: PromptTestCase[];
+  appSettings?: AppSettings;
   apiKey?: string;
   model?: string;
 }): Promise<EloRanking> {
@@ -103,6 +106,7 @@ export async function runVariantElo(opts: {
   for (let i = 0; i < count; i++) {
     const generated = await runPromptWriter({
       draft: opts.draft,
+      appSettings: opts.appSettings,
       apiKey: opts.apiKey,
       model: opts.model,
       temperature: 0.7
@@ -130,6 +134,7 @@ export async function runVariantElo(opts: {
       const ran = await runPlayground({
         template: variant.prompt,
         inputs: test.inputs,
+        appSettings: opts.appSettings,
         apiKey: opts.apiKey,
         model: opts.model,
         used: usage
@@ -151,6 +156,7 @@ export async function runVariantElo(opts: {
         promptB: b.prompt,
         sampleOutputA: firstTest ? outputs[firstTest.id]?.[a.id] : undefined,
         sampleOutputB: firstTest ? outputs[firstTest.id]?.[b.id] : undefined,
+        appSettings: opts.appSettings,
         apiKey: opts.apiKey,
         model: opts.model
       });

@@ -26,6 +26,14 @@ export function saveJson(key: string, value: unknown): void {
   }
 }
 
+export function removeStored(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
 export const DASHBOARD_VIEW_KEY = 'call_summarizer_dashboard_view';
 
 export const RECORDING_CONSENT_KEY = 'call_summarizer_recording_consent';

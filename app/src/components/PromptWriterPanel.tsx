@@ -3,7 +3,8 @@ import { AppSettings, PromptTechnique, PromptWriterDraft, UiLanguage } from '../
 import { translations } from '../data/translations';
 import { CopyIcon, SparklesIcon } from './Icons';
 import { PromptTechniqueHelp, techniqueHintText } from './PromptTechniqueHelp';
-import { GeminiModelSelect } from './GeminiModelSelect';
+import { ModelField } from './ModelField';
+import { modelForProvider } from '../data/aiProviders';
 import { GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
 import { loadWriterDraft, saveWriterDraft } from '../services/promptStudio';
 import { runPromptWriter } from '../services/promptWriter';
@@ -94,8 +95,9 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
     try {
       const { result, usage: nextUsage } = await runPromptWriter({
         draft,
+        appSettings: settings,
         apiKey: settings.geminiApiKey,
-        model: draft.targetModel || settings.geminiModel
+        model: draft.targetModel || modelForProvider(settings)
       });
       persist({ ...draft, result }, true);
       setUsage(nextUsage);
@@ -126,8 +128,9 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
         draft,
         count: variantCount,
         tests: loadPromptTests(),
+        appSettings: settings,
         apiKey: settings.geminiApiKey,
-        model: draft.targetModel || settings.geminiModel
+        model: draft.targetModel || modelForProvider(settings)
       });
       setRanking(result);
       setUsage(result.usage);
@@ -197,8 +200,9 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
         <div className="prompt-studio-field">
           <label>
             {t.targetModel}
-            <GeminiModelSelect
-              value={draft.targetModel || settings.geminiModel}
+            <ModelField
+              settings={settings}
+              value={draft.targetModel || modelForProvider(settings)}
               onChange={model => persist({ ...draft, targetModel: model })}
               uiLanguage={uiLanguage}
             />

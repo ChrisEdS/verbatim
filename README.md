@@ -18,7 +18,7 @@ The app lives in `app/` (React 18, TypeScript, Vite).
 - UI in German/English, dark/light
 - Prompt Studio: write structured prompts, keep a local versioned library, run a playground, and score variants
 
-AI runs through the **local Gemini CLI** (dev/preview server) or optionally a Gemini API key (`x-goog-api-key`). OpenAI and Anthropic keys are no longer available in Settings.
+AI runs through the **provider you choose in Settings**: local Gemini CLI, a Gemini API key, OpenAI, Anthropic, or a local OpenAI-compatible model (Ollama / LM Studio). Keys stay in the browser `localStorage` and are not committed to the repo.
 
 
 ## Prompt Studio
@@ -40,7 +40,8 @@ Sample data in the screenshots is fictional demo content shipped with the app.
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 20 (CI uses Node 20)
-- Optional for AI without an API key: [Gemini CLI](https://github.com/google-gemini/gemini-cli) on your PATH, signed in (`gemini auth login` or `gcloud auth application-default login`)
+- Optional for Gemini without an API key: [Gemini CLI](https://github.com/google-gemini/gemini-cli) on your PATH, signed in (`gemini auth login` or `gcloud auth application-default login`)
+- Optional: your own OpenAI or Anthropic API key, or a local OpenAI-compatible server (default `http://127.0.0.1:11434/v1`)
 
 ## Quick start
 
@@ -54,7 +55,7 @@ npm run dev
 
 Then open **http://127.0.0.1:3000** (Vite host `127.0.0.1`, port `3000`).
 
-Without `npm run dev` or `npm run preview`, the Gemini CLI bridge (`/api/gemini`) is missing. A plain static server on `dist/` is not enough for AI without an API key.
+Without `npm run dev` or `npm run preview`, the local bridges (`/api/gemini`, `/api/llm`) are missing. A plain static server on `dist/` is not enough for Gemini CLI, Anthropic, or a local model.
 
 ### Desktop starter
 
@@ -77,9 +78,9 @@ Loads `app/dist/index.html`. The CLI bridge is **not** active in this mode — k
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Vite dev server + Gemini CLI bridge |
+| `npm run dev` | Vite dev server + Gemini CLI and LLM proxy |
 | `npm run build` | TypeScript check + production bundle (`app/dist`) |
-| `npm run preview` | Built bundle on port 3000 **with** CLI bridge |
+| `npm run preview` | Built bundle on port 3000 **with** CLI and LLM proxy |
 | `npm test` | Vitest |
 | `npm run lint` | ESLint (`src` and `server`) |
 
@@ -89,7 +90,7 @@ CI (`.github/workflows/ci.yml`): `npm ci`, tests, `tsc --noEmit`, lint.
 
 - **Consent before the microphone:** Live recording and dictation start only after a confirmed checkbox. Recording non-public conversations without consent can be a criminal offence under **§ 201 StGB**. A global consent flag can be stored in Settings.
 - **Local:** Call metadata and transcripts in `localStorage`; **audio in IndexedDB**. Prompt Studio prompts, versions, and test cases are also local (`call_summarizer_prompt_*`). Both are unencrypted in the browser, not in a cloud belonging to this repo. Prompt Studio does not attach call recordings or transcripts.
-- **Google Gemini:** Audio and transcripts are sent for analysis to the local Gemini CLI or (if set) to the Google Generative Language API. There is **no** technical guarantee that Google will not use the data for model training — see the provider terms.
-- **Upload limit:** about **15 MB** per file (browser/Base64 path).
+- **Chosen AI provider:** Audio and/or transcripts are sent to Gemini (CLI or API), OpenAI, Anthropic, or your local model, depending on Settings. Anthropic and local models analyze text only (paste a transcript, or use Gemini/OpenAI for recordings). There is **no** technical guarantee that a cloud provider will not use the data for model training — see their terms.
+- **Upload limit:** about **100 MB** per file (browser/Base64 path).
 - **Deletion:** individual calls or all local data in Settings; optionally remove audio after transcription.
 - API keys stay local and are not encrypted.

@@ -6,6 +6,8 @@ import {
   AiStyleDraft,
   AiStyleLayout,
   AiStyleResult,
+  DEFAULT_AI_STYLE_LAYOUT,
+  isDefaultAiStyleLayout,
   loadAiStyleDraft,
   loadAiStyleLayout,
   saveAiStyleDraft,
@@ -21,7 +23,7 @@ import {
   readImportedDocument,
   type AiStyleExportKind
 } from '../services/aiStyleFiles';
-import { CopyIcon, DownloadIcon, EraserIcon, UndoIcon, UploadIcon } from './Icons';
+import { CopyIcon, DownloadIcon, EraserIcon, ResetViewIcon, UndoIcon, UploadIcon } from './Icons';
 import { AiStyleResultBar } from './AiStyleResultBar';
 
 const TONE_IDS: DictationTone[] = ['formal', 'casual', 'very_casual', 'excited'];
@@ -104,6 +106,34 @@ export const AiStyleView: React.FC<AiStyleViewProps> = ({ uiLanguage, settings }
     }
   };
 
+  const hasContent = Boolean(
+    draft.source.trim()
+    || draft.result?.text.trim()
+    || draft.fileName
+    || draft.previous
+  );
+  const canReset = hasContent || !isDefaultAiStyleLayout(layout);
+
+  const resetView = () => {
+    persist({
+      ...draft,
+      source: '',
+      fileName: undefined,
+      result: null,
+      previous: null
+    }, true);
+    setError(null);
+    setCopied(false);
+    if (fileRef.current) fileRef.current.value = '';
+    layoutRef.current = DEFAULT_AI_STYLE_LAYOUT;
+    setLayout(DEFAULT_AI_STYLE_LAYOUT);
+    try {
+      saveAiStyleLayout(DEFAULT_AI_STYLE_LAYOUT);
+    } catch {
+      /* quota */
+    }
+  };
+
   const beginResize = (kind: 'split' | 'height', event: React.PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     dragKind.current = kind;
@@ -162,8 +192,7 @@ export const AiStyleView: React.FC<AiStyleViewProps> = ({ uiLanguage, settings }
     setError(null);
     try {
       const result = await stripAiStyle({
-        apiKey: settings.geminiApiKey || '',
-        model: settings.geminiModel,
+        settings,
         text: draft.source,
         level: draft.level,
         tone: draft.tone,
@@ -252,15 +281,27 @@ export const AiStyleView: React.FC<AiStyleViewProps> = ({ uiLanguage, settings }
           <h1>{t.title}</h1>
           <p>{t.subtitle}</p>
         </div>
-        <button
-          className="btn-primary"
-          type="button"
-          onClick={() => void rewrite()}
-          disabled={!draft.source.trim() || busy}
-        >
-          <EraserIcon size={14} />
-          {busy ? t.rewriting : t.rewrite}
-        </button>
+        <div className="page-header-actions">
+          <button
+            className="btn-secondary"
+            type="button"
+            onClick={resetView}
+            disabled={!canReset}
+            title={t.resetView}
+          >
+            <ResetViewIcon size={14} />
+            {t.resetView}
+          </button>
+          <button
+            className="btn-primary"
+            type="button"
+            onClick={() => void rewrite()}
+            disabled={!draft.source.trim() || busy}
+          >
+            <EraserIcon size={14} />
+            {busy ? t.rewriting : t.rewrite}
+          </button>
+        </div>
       </div>
 
       {error && (

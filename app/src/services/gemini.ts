@@ -1,10 +1,18 @@
 import { DEFAULT_GEMINI_MODEL } from '../data/geminiModels';
+import { MAX_INLINE_BYTES, MAX_INLINE_MB } from '../data/uploadLimits';
 import { dictionaryHint, loadDictionary } from './dictation';
 import { hasUsefulModelJson } from './geminiCliEnvelope';
 import { segmentsFromSpokenText } from './transcript';
 import {
+  aiCallSettingsFrom,
+  generateRemoteCompletion,
+  transcribeWithOpenAI
+} from './aiProvider';
+import {
+  AiProviderId,
   AiStyleLevel,
   ActionItem,
+  AppSettings,
   DictationCleanup,
   DictationTone,
   Priority,
@@ -33,7 +41,7 @@ const SUMMARY_FOCUS_INSTRUCTIONS: Record<SummaryFocus, string> = {
 };
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
-export const MAX_INLINE_BYTES = 15 * 1024 * 1024;
+export { MAX_INLINE_BYTES, MAX_INLINE_MB };
 
 export interface GeminiCliStatus {
   available: boolean;
@@ -104,9 +112,18 @@ export function usageFromMetadata(meta: unknown, prompt: string, completion: str
 
 function redactSecrets(message: string): string {
   return message
+    .replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '[redacted]')
+    .replace(/sk-[A-Za-z0-9_-]{8,}/g, '[redacted]')
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[redacted]')
     .replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]')
-    .replace(/(x-goog-api-key["'\s:]+)[^"'\s]+/gi, '$1[redacted]');
+    .replace(/(x-goog-api-key["'\s:]+)[^"'\s]+/gi, '$1[redacted]')
+    .replace(/(Authorization["'\s:]+Bearer\s+)[^"'\s]+/gi, '$1[redacted]')
+    .replace(/(x-api-key["'\s:]+)[^"'\s]+/gi, '$1[redacted]');
+}
+
+function asGeminiError(err: unknown): GeminiError {
+  if (err instanceof GeminiError) return err;
+  return new GeminiError(redactSecrets(err instanceof Error ? err.message : String(err)));
 }
 
 export function shortGeminiError(message: string, language: 'de' | 'en' = 'de'): string {
@@ -128,8 +145,16 @@ export function shortGeminiError(message: string, language: 'de' | 'en' = 'de'):
 }
 
 export interface GeminiGenerateOptions {
+  settings?: AppSettings;
+  provider?: AiProviderId;
   apiKey?: string;
   model?: string;
+  openaiApiKey?: string;
+  openaiModel?: string;
+  anthropicApiKey?: string;
+  anthropicModel?: string;
+  localBaseUrl?: string;
+  localModel?: string;
   systemInstruction?: string;
   userText: string;
   temperature?: number;
@@ -196,7 +221,7 @@ export async function getGeminiCliStatus(): Promise<GeminiCliStatus> {
 export async function fileToInlinePart(file: Blob, mimeHint?: string): Promise<{ mimeType: string; base64: string }> {
   if (file.size > MAX_INLINE_BYTES) {
     throw new GeminiError(
-      `Die Datei ist zu groß (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum für den Browser-Upload: 15 MB.`
+      `Die Datei ist zu groß (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum für den Browser-Upload: ${MAX_INLINE_MB} MB.`
     );
   }
 
@@ -206,8 +231,16 @@ export async function fileToInlinePart(file: Blob, mimeHint?: string): Promise<{
 }
 
 type AnalyzeOpts = {
-  apiKey: string;
+  settings?: AppSettings;
+  provider?: AiProviderId;
+  apiKey?: string;
   model?: string;
+  openaiApiKey?: string;
+  openaiModel?: string;
+  anthropicApiKey?: string;
+  anthropicModel?: string;
+  localBaseUrl?: string;
+  localModel?: string;
   language: 'de' | 'en';
   title: string;
   participants: string[];
@@ -220,8 +253,37 @@ type AnalyzeOpts = {
   focusHint?: string;
 };
 
+async function prepareAnalyzeInput(opts: AnalyzeOpts): Promise<{
+  audio?: { mimeType: string; base64: string };
+  transcriptText?: string;
+}> {
+  const call = aiCallSettingsFrom(opts);
+  let audio = opts.audio;
+  let transcriptText = opts.transcriptText;
+  if (audio && call.provider === 'openai') {
+    const spoken = await transcribeWithOpenAI({
+      apiKey: call.openaiApiKey,
+      audio,
+      language: opts.language
+    });
+    transcriptText = [transcriptText, spoken].filter(part => part?.trim()).join('\n');
+    audio = undefined;
+  } else if (audio && (call.provider === 'anthropic' || call.provider === 'local')) {
+    if (!transcriptText?.trim()) {
+      throw new GeminiError(
+        opts.language === 'en'
+          ? 'This provider cannot transcribe audio. Paste a transcript, or choose Gemini or OpenAI for recordings.'
+          : 'Dieser Anbieter kann Audio nicht transkribieren. Füge ein Transkript ein oder wähle Gemini oder OpenAI für Aufnahmen.'
+      );
+    }
+    audio = undefined;
+  }
+  return { audio, transcriptText };
+}
+
 export async function analyzeCallWithGemini(opts: AnalyzeOpts): Promise<GeminiCallResult> {
-  if (!opts.audio && !opts.transcriptText?.trim()) {
+  const prepared = await prepareAnalyzeInput(opts);
+  if (!prepared.audio && !prepared.transcriptText?.trim()) {
     throw new GeminiError('Es fehlt Audio oder Transkript-Text für die Analyse.');
   }
 
@@ -229,32 +291,31 @@ export async function analyzeCallWithGemini(opts: AnalyzeOpts): Promise<GeminiCa
   const speaker = opts.participants[0] || (opts.language === 'de' ? 'Sprecher 1' : 'Speaker 1');
   let lastError = '';
   let mapped = emptyCallResult();
+  const promptOpts = { ...opts, audio: prepared.audio, transcriptText: prepared.transcriptText };
 
   try {
     const json = await generateStructuredJson(
-      opts.apiKey,
-      opts.model,
-      buildAnalyzePrompt(opts, unspecified, Boolean(opts.audio)),
-      opts.audio
+      opts,
+      buildAnalyzePrompt(promptOpts, unspecified, Boolean(prepared.audio)),
+      prepared.audio
     );
     mapped = mapStructuredOutput(json, unspecified);
   } catch (err) {
     lastError = err instanceof Error ? err.message : String(err);
   }
 
-  if (!mapped.transcript.length && opts.transcriptText?.trim() && !opts.skipTranscript) {
+  if (!mapped.transcript.length && prepared.transcriptText?.trim() && !opts.skipTranscript) {
     mapped = {
       ...mapped,
-      transcript: segmentsFromSpokenText(opts.transcriptText, speaker).segments
+      transcript: segmentsFromSpokenText(prepared.transcriptText, speaker).segments
     };
   }
 
-  if (!mapped.summary.executiveSummary && opts.transcriptText?.trim() && opts.audio) {
+  if (!mapped.summary.executiveSummary && prepared.transcriptText?.trim() && prepared.audio) {
     try {
       const json = await generateStructuredJson(
-        opts.apiKey,
-        opts.model,
-        buildAnalyzePrompt({ ...opts, audio: undefined }, unspecified, false)
+        opts,
+        buildAnalyzePrompt({ ...promptOpts, audio: undefined }, unspecified, false)
       );
       const retry = mapStructuredOutput(json, unspecified);
       mapped = {
@@ -345,11 +406,29 @@ function emptyCallResult(): GeminiCallResult {
 }
 
 export async function transcribeRecordingAudio(opts: {
-  apiKey: string;
+  settings?: AppSettings;
+  provider?: AiProviderId;
+  apiKey?: string;
   model?: string;
+  openaiApiKey?: string;
   language: 'de' | 'en';
   audio: { mimeType: string; base64: string };
 }): Promise<string> {
+  const call = aiCallSettingsFrom(opts);
+  if (call.provider === 'openai') {
+    return transcribeWithOpenAI({
+      apiKey: call.openaiApiKey,
+      audio: opts.audio,
+      language: opts.language
+    });
+  }
+  if (call.provider === 'anthropic' || call.provider === 'local') {
+    throw new GeminiError(
+      opts.language === 'en'
+        ? 'This provider cannot transcribe audio. Choose Gemini or OpenAI, or paste a transcript.'
+        : 'Dieser Anbieter kann Audio nicht transkribieren. Wähle Gemini oder OpenAI, oder füge ein Transkript ein.'
+    );
+  }
   const outputLanguage = opts.language === 'de' ? 'German' : 'English';
   const terms = dictionaryHint(loadDictionary());
   const prompt = `Transcribe this meeting recording.
@@ -361,13 +440,19 @@ Rules:
 - If the recording is silent, return {"text":""}.
 ${terms ? `- Prefer these spellings: ${terms}` : ''}`;
 
-  const json = await generateStructuredJson(opts.apiKey, opts.model, prompt, opts.audio);
+  const json = await generateStructuredJson(opts, prompt, opts.audio);
   return String(json.text || '').replace(/\s+/g, ' ').trim();
 }
 
 export async function polishDictationWithGemini(opts: {
-  apiKey: string;
+  settings?: AppSettings;
+  provider?: AiProviderId;
+  apiKey?: string;
   model?: string;
+  openaiApiKey?: string;
+  anthropicApiKey?: string;
+  localBaseUrl?: string;
+  localModel?: string;
   language: 'de' | 'en';
   text: string;
   tone: DictationTone;
@@ -403,7 +488,7 @@ Text:
 ${source}`;
 
   try {
-    const json = await generateStructuredJson(opts.apiKey, opts.model, prompt);
+    const json = await generateStructuredJson(opts, prompt);
     const polished = json.text;
     return (polished || source).trim() || source;
   } catch {
@@ -412,8 +497,14 @@ ${source}`;
 }
 
 export async function translateCallWithGemini(opts: {
-  apiKey: string;
+  settings?: AppSettings;
+  provider?: AiProviderId;
+  apiKey?: string;
   model?: string;
+  openaiApiKey?: string;
+  anthropicApiKey?: string;
+  localBaseUrl?: string;
+  localModel?: string;
   targetLanguage: 'de' | 'en';
   summary: SummaryData;
   actionItems: ActionItem[];
@@ -451,7 +542,7 @@ ${JSON.stringify({
   }))
 })}`;
 
-  const json = await generateStructuredJson(opts.apiKey, opts.model, prompt);
+  const json = await generateStructuredJson(opts, prompt);
   const mapped = mapStructuredOutput(json, unspecified);
   const actionItems = mapped.actionItems.map((item, index) => ({
     ...item,
@@ -466,8 +557,14 @@ ${JSON.stringify({
 }
 
 export async function stripAiStyle(opts: {
-  apiKey: string;
+  settings?: AppSettings;
+  provider?: AiProviderId;
+  apiKey?: string;
   model?: string;
+  openaiApiKey?: string;
+  anthropicApiKey?: string;
+  localBaseUrl?: string;
+  localModel?: string;
   text: string;
   level: AiStyleLevel;
   tone?: DictationTone;
@@ -479,8 +576,7 @@ export async function stripAiStyle(opts: {
   }
 
   const json = await generateStructuredJson(
-    opts.apiKey,
-    opts.model,
+    opts,
     buildAiStylePrompt({
       text: source,
       level: opts.level,
@@ -493,16 +589,21 @@ export async function stripAiStyle(opts: {
 }
 
 export async function stripAiStyleFromSummary(opts: {
-  apiKey: string;
+  settings?: AppSettings;
+  provider?: AiProviderId;
+  apiKey?: string;
   model?: string;
+  openaiApiKey?: string;
+  anthropicApiKey?: string;
+  localBaseUrl?: string;
+  localModel?: string;
   summary: SummaryData;
   level: AiStyleLevel;
   tone?: DictationTone;
   audience?: string;
 }): Promise<AiStyleSummaryResult> {
   const json = await generateStructuredJson(
-    opts.apiKey,
-    opts.model,
+    opts,
     buildAiStyleSummaryPrompt({
       text: opts.summary.executiveSummary,
       summary: opts.summary,
@@ -516,26 +617,40 @@ export async function stripAiStyleFromSummary(opts: {
 }
 
 async function generateStructuredJson(
-  apiKey: string | undefined,
-  model: string | undefined,
+  opts: Partial<GeminiGenerateOptions>,
   prompt: string,
   audio?: { mimeType: string; base64: string }
 ): Promise<GeminiStructuredOutput> {
-  const cliResult = await tryGenerateViaCli(model, prompt, audio);
+  const call = aiCallSettingsFrom(opts);
+  if (call.provider === 'openai' || call.provider === 'anthropic' || call.provider === 'local') {
+    try {
+      const result = await generateRemoteCompletion({
+        ...call,
+        userText: prompt,
+        json: true,
+        temperature: 0.2
+      });
+      return parseJsonPayload<GeminiStructuredOutput>(result.text);
+    } catch (err) {
+      throw asGeminiError(err);
+    }
+  }
+  if (call.provider === 'gemini-api') {
+    const key = (call.apiKey || '').trim();
+    if (!key) {
+      throw new GeminiError('Gemini API-Schlüssel fehlt.');
+    }
+    return generateJsonWithApiKey(key, call.model, prompt, audio);
+  }
+
+  const cliResult = await tryGenerateViaCli(call.model, prompt, audio);
   if (cliResult.ok) {
     return cliResult.json;
   }
-
-  const cliMessage = 'message' in cliResult ? cliResult.message : '';
-  const key = (apiKey || '').trim();
-  if (!key) {
-    throw new GeminiError(
-      cliMessage ||
-        'Gemini CLI ist nicht erreichbar. Starte die App mit `npm run dev` im Ordner app/, nachdem `gemini` eingeloggt ist.'
-    );
-  }
-
-  return generateJsonWithApiKey(key, model, prompt, audio);
+  throw new GeminiError(
+    ('message' in cliResult ? cliResult.message : '') ||
+      'Gemini CLI ist nicht erreichbar. Starte die App mit `npm run dev` im Ordner app/, nachdem `gemini` eingeloggt ist.'
+  );
 }
 
 async function tryGenerateViaCli(
@@ -647,23 +762,38 @@ async function generateGeminiRaw(
   if (!userText) {
     throw new GeminiError('Es fehlt ein Prompt.');
   }
+  const call = aiCallSettingsFrom(opts);
+  if (call.provider === 'openai' || call.provider === 'anthropic' || call.provider === 'local') {
+    try {
+      return await generateRemoteCompletion({
+        ...call,
+        systemInstruction: opts.systemInstruction,
+        userText,
+        temperature: opts.temperature,
+        json: opts.json
+      });
+    } catch (err) {
+      throw asGeminiError(err);
+    }
+  }
+  if (call.provider === 'gemini-api') {
+    const key = (call.apiKey || '').trim();
+    if (!key) {
+      throw new GeminiError('Gemini API-Schlüssel fehlt.');
+    }
+    return generateTextWithApiKey(key, { ...opts, model: call.model });
+  }
+
   const combined = combineSystemAndUser(opts.systemInstruction, userText);
-  const cliResult = await generateTextViaCli(opts.model, combined);
+  const cliResult = await generateTextViaCli(call.model, combined);
   if (cliResult.ok) {
     const text = opts.json && cliResult.json ? JSON.stringify(cliResult.json) : cliResult.text;
     return { text, usage: estimateTokenUsage(combined, text) };
   }
-
-  const key = (opts.apiKey || '').trim();
-  if (!key) {
-    const cliMessage = 'message' in cliResult ? cliResult.message : '';
-    throw new GeminiError(
-      cliMessage ||
-        'Gemini CLI ist nicht erreichbar. Starte die App mit `npm run dev` im Ordner app/, nachdem `gemini` eingeloggt ist.'
-    );
-  }
-
-  return generateTextWithApiKey(key, opts);
+  throw new GeminiError(
+    ('message' in cliResult ? cliResult.message : '') ||
+      'Gemini CLI ist nicht erreichbar. Starte die App mit `npm run dev` im Ordner app/, nachdem `gemini` eingeloggt ist.'
+  );
 }
 
 async function generateTextViaCli(

@@ -231,10 +231,18 @@ export interface ScratchNote {
   updatedAt: string;
 }
 
+export type AiProviderId = 'gemini-cli' | 'gemini-api' | 'openai' | 'anthropic' | 'local';
+
 export interface AppSettings {
-  aiProvider: 'gemini-cli';
+  aiProvider: AiProviderId;
   geminiApiKey: string;
   geminiModel?: string;
+  openaiApiKey?: string;
+  openaiModel?: string;
+  anthropicApiKey?: string;
+  anthropicModel?: string;
+  localBaseUrl?: string;
+  localModel?: string;
   defaultLanguage: 'de' | 'en';
   uiLanguage?: UiLanguage;
   defaultExportFormat: 'markdown' | 'pdf' | 'email' | 'calendar';

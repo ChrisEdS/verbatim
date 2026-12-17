@@ -1,5 +1,6 @@
 import { WRITER_SYSTEM_PROMPT } from '../data/writerSystemPrompt';
 import {
+  AppSettings,
   PromptTechnique,
   PromptVariable,
   PromptWriterDraft,
@@ -126,6 +127,7 @@ export function parseWriterResult(json: unknown): PromptWriterResult {
 
 export async function runPromptWriter(opts: {
   draft: PromptWriterDraft;
+  appSettings?: AppSettings;
   apiKey?: string;
   model?: string;
   temperature?: number;
@@ -139,6 +141,7 @@ export async function runPromptWriter(opts: {
   }
 
   const generated = await generateGeminiJson<Record<string, unknown>>({
+    settings: opts.appSettings,
     apiKey: opts.apiKey,
     model: opts.model || opts.draft.targetModel || undefined,
     systemInstruction: WRITER_SYSTEM_PROMPT,

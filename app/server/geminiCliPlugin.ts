@@ -7,12 +7,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
 import { DEFAULT_GEMINI_MODEL, GEMINI_CLI_MODELS } from '../src/data/geminiModels';
+import { MAX_INLINE_MB, MAX_JSON_BODY_BYTES } from '../src/data/uploadLimits';
 import { parseCliEnvelope } from '../src/services/geminiCliEnvelope';
 import { buildGeminiCliArgs, isYoloDisabledError, type GeminiApprovalMode } from '../src/services/geminiCliArgs';
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const FALLBACK_MODELS = GEMINI_CLI_MODELS.map(model => model.id);
-const MAX_BODY_BYTES = 18 * 1024 * 1024;
+const MAX_BODY_BYTES = MAX_JSON_BODY_BYTES;
 const MAX_PROMPT_CHARS = 120_000;
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -285,7 +286,7 @@ function readJsonBody<T>(req: IncomingMessage): Promise<T> {
     req.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reject(new Error('Die Datei ist zu groß für den lokalen Gemini-CLI-Bridge (max. 15 MB).'));
+        reject(new Error(`Die Datei ist zu groß für den lokalen Gemini-CLI-Bridge (max. ${MAX_INLINE_MB} MB).`));
         req.destroy();
         return;
       }

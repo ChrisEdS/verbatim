@@ -20,7 +20,8 @@ import {
   UploadIcon,
   XIcon
 } from './Icons';
-import { GeminiModelSelect } from './GeminiModelSelect';
+import { ModelField } from './ModelField';
+import { modelForProvider } from '../data/aiProviders';
 import { useModalA11y } from '../hooks/useModalA11y';
 import {
   createPromptFromWriter,
@@ -208,7 +209,18 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
 
   const patchSelected = (patch: Partial<LibraryPrompt>) => {
     if (!selected) return;
-    setPrompts(prompts.map(item => (item.id === selected.id ? { ...item, ...patch } : item)));
+    const next = prompts.map(item =>
+      item.id === selected.id
+        ? { ...item, ...patch, updatedAt: new Date().toISOString() }
+        : item
+    );
+    setPrompts(next);
+    try {
+      savePromptLibrary(next);
+      setError(null);
+    } catch {
+      setError(translations[uiLanguage].common.storageFull);
+    }
   };
 
   const saveSelected = () => {
@@ -240,7 +252,7 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
       title: '',
       content: '',
       language: uiLanguage,
-      targetModel: settings.geminiModel || '',
+      targetModel: modelForProvider(settings),
       changeNote: t.newPrompt
     });
     persist([created.prompt, ...prompts], [created.version, ...versions]);
@@ -565,8 +577,9 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
               </div>
               <label>
                 {t.targetModel}
-                <GeminiModelSelect
-                  value={selected.targetModel || settings.geminiModel}
+                <ModelField
+                  settings={settings}
+                  value={selected.targetModel || modelForProvider(settings)}
                   onChange={model => patchSelected({ targetModel: model })}
                   uiLanguage={uiLanguage}
                 />

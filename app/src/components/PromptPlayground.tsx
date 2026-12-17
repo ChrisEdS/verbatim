@@ -3,7 +3,8 @@ import { AppSettings, DictationTone, LibraryPrompt, UiLanguage } from '../types'
 import { translations } from '../data/translations';
 import { KLARTEXT_PROMPT_ID } from '../data/klartextLibraryPrompt';
 import { useDictation } from '../context/DictationContext';
-import { GeminiModelSelect } from './GeminiModelSelect';
+import { ModelField } from './ModelField';
+import { modelForProvider } from '../data/aiProviders';
 import { GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
 import { loadAiStyleDraft } from '../services/aiStyle';
 import { inputsForPrompt, runPlayground, seedFromKlartextDraft } from '../services/promptPlayground';
@@ -27,7 +28,7 @@ export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
   const tones = translations[uiLanguage].dictation;
   const { style } = useDictation();
   const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [model, setModel] = useState(settings.geminiModel || '');
+  const [model, setModel] = useState(modelForProvider(settings));
   const [output, setOutput] = useState('');
   const [usage, setUsage] = useState<TokenUsage | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +59,7 @@ export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
     setInputs(inputsForPrompt(prompt, initialInputs, seed));
     setOutput('');
     setUsage(null);
-    setModel(prompt.targetModel || settings.geminiModel || '');
+    setModel(prompt.targetModel || modelForProvider(settings));
   }, [prompt?.id]);
 
   const run = async () => {
@@ -69,8 +70,9 @@ export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
       const result = await runPlayground({
         template: prompt.content,
         inputs,
+        appSettings: settings,
         apiKey: settings.geminiApiKey,
-        model: model || settings.geminiModel
+        model: model || modelForProvider(settings)
       });
       setOutput(result.text);
       setUsage(result.usage);
@@ -114,7 +116,12 @@ export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
       <h3 className="section-title">{t.tryPlayground}</h3>
       <label>
         {t.targetModel}
-        <GeminiModelSelect value={model || settings.geminiModel} onChange={setModel} uiLanguage={uiLanguage} />
+        <ModelField
+          settings={settings}
+          value={model || modelForProvider(settings)}
+          onChange={setModel}
+          uiLanguage={uiLanguage}
+        />
       </label>
       <h4 className="section-title">{t.variableFill}</h4>
       {names.length === 0 ? (

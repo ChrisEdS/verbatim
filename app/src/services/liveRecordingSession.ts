@@ -1,4 +1,6 @@
 import { deleteAudioBlob, loadRecord, saveRecord } from './dictationAudio';
+import { loadJson, removeStored, saveJson } from './storage';
+import { AppSettings } from '../types';
 import { fileToInlinePart, MAX_INLINE_BYTES, transcribeRecordingAudio } from './gemini';
 import {
   createRecorder,
@@ -12,6 +14,7 @@ import {
 } from './mediaCapture';
 
 export const LIVE_DRAFT_KEY = 'call_summarizer_live_draft';
+export const LIVE_DRAFT_META_KEY = 'call_summarizer_live_draft_meta';
 
 export type LiveStatus = 'idle' | 'recording' | 'paused' | 'ready';
 
@@ -36,6 +39,16 @@ type LiveDraftRecord = {
   title: string;
   privateNotes: string;
   savedAt: number;
+};
+
+type LiveDraftMeta = {
+  mimeType?: string;
+  elapsedSec?: number;
+  transcript?: string;
+  title?: string;
+  privateNotes?: string;
+  bytes?: number;
+  savedAt?: number;
 };
 
 type Internal = {
@@ -86,8 +99,9 @@ const state: Internal = idleState();
 let deviceLostHandler: (() => void) | null = null;
 let recognitionGeneration = 0;
 let fillGeneration = 0;
-let transcribeOpts: { lang: 'de' | 'en'; apiKey: string; model?: string } | null = null;
+let transcribeOpts: { lang: 'de' | 'en'; settings?: AppSettings; apiKey: string; model?: string } | null = null;
 let persistChain: Promise<void> = Promise.resolve();
+let persistGeneration = 0;
 
 function cancelPendingFill(): void {
   fillGeneration += 1;
@@ -195,16 +209,46 @@ export function setLiveFormMeta(patch: Partial<{ title: string; privateNotes: st
   emit();
 }
 
+function loadDraftMeta(): LiveDraftMeta | null {
+  if (typeof localStorage === 'undefined') return null;
+  const meta = loadJson<LiveDraftMeta | null>(LIVE_DRAFT_META_KEY, null);
+  if (!meta || typeof meta !== 'object') return null;
+  return meta;
+}
+
+function writeDraftMeta(): void {
+  if (typeof localStorage === 'undefined') return;
+  if (state.status === 'idle' && !state.blob && state.chunks.length === 0) return;
+  const blob = state.blob ?? assembleRecordingBlob(state.chunks, state.mimeType);
+  try {
+    saveJson(LIVE_DRAFT_META_KEY, {
+      mimeType: state.mimeType,
+      elapsedSec: state.elapsedSec,
+      transcript: state.transcript,
+      title: state.title,
+      privateNotes: state.privateNotes,
+      bytes: blob?.size || 0,
+      savedAt: Date.now()
+    } satisfies LiveDraftMeta);
+  } catch {
+    /* quota: the audio blob is stored in IndexedDB */
+  }
+}
+
 function schedulePersist(): void {
+  writeDraftMeta();
   if (state.persistTimer) return;
   state.persistTimer = setTimeout(() => {
     state.persistTimer = null;
     void persistLiveDraftNow();
-  }, 800);
+  }, 0);
 }
 
 export async function persistLiveDraftNow(): Promise<void> {
+  const generation = persistGeneration;
+  writeDraftMeta();
   persistChain = persistChain.then(async () => {
+    if (generation !== persistGeneration) return;
     const blob = state.blob ?? assembleRecordingBlob(state.chunks, state.mimeType);
     if (!blob || blob.size === 0) return;
     const record: LiveDraftRecord = {
@@ -245,6 +289,7 @@ async function fillTranscriptIfEmpty(blob: Blob): Promise<void> {
     const audio = await fileToInlinePart(blob, state.mimeType || blob.type);
     if (session !== fillGeneration || state.transcript.trim()) return;
     const text = await transcribeRecordingAudio({
+      settings: opts.settings,
       apiKey: opts.apiKey,
       model: opts.model,
       language: opts.lang,
@@ -269,6 +314,7 @@ async function fillTranscriptIfEmpty(blob: Blob): Promise<void> {
 
 export async function startLiveSession(opts: {
   lang: 'de' | 'en';
+  settings?: AppSettings;
   apiKey?: string;
   model?: string;
 }): Promise<void> {
@@ -280,7 +326,7 @@ export async function startLiveSession(opts: {
   state.recognition?.abort();
   state.transcript = '';
   state.speechError = null;
-  transcribeOpts = { lang: opts.lang, apiKey: opts.apiKey || '', model: opts.model };
+  transcribeOpts = { lang: opts.lang, settings: opts.settings, apiKey: opts.apiKey || '', model: opts.model };
   // Chrome only allows speech recognition to start in the click itself.
   // Awaiting the microphone first drops that gesture and the transcript stays empty.
   state.recognition = startSpeechRecognition({
@@ -404,17 +450,22 @@ async function hydrateLiveRecordingInner(): Promise<LiveSnapshot> {
 
   try {
     const draft = await loadRecord<LiveDraftRecord>(LIVE_DRAFT_KEY);
-    if (!draft || !(draft.blob instanceof Blob) || draft.blob.size === 0) {
-      return getLiveSnapshot();
-    }
-    state.blob = draft.blob;
-    state.chunks = [draft.blob];
-    state.mimeType = draft.mimeType || draft.blob.type || 'audio/webm';
-    state.elapsedSec = draft.elapsedSec || 0;
-    state.transcript = draft.transcript || '';
-    state.title = draft.title || '';
-    state.privateNotes = draft.privateNotes || '';
-    state.objectUrl = URL.createObjectURL(draft.blob);
+    const meta = loadDraftMeta();
+    const blob = draft?.blob instanceof Blob && draft.blob.size > 0 ? draft.blob : null;
+    const transcript = draft?.transcript || meta?.transcript || '';
+    const title = draft?.title || meta?.title || '';
+    const privateNotes = draft?.privateNotes || meta?.privateNotes || '';
+    const hasText = Boolean(transcript.trim() || title.trim() || privateNotes.trim());
+    if (!blob && !hasText) return getLiveSnapshot();
+
+    state.blob = blob;
+    state.chunks = blob ? [blob] : [];
+    state.mimeType = draft?.mimeType || meta?.mimeType || blob?.type || 'audio/webm';
+    state.elapsedSec = draft?.elapsedSec || meta?.elapsedSec || 0;
+    state.transcript = transcript;
+    state.title = title;
+    state.privateNotes = privateNotes;
+    state.objectUrl = blob ? URL.createObjectURL(blob) : null;
     state.status = 'ready';
     state.restored = true;
     emit();
@@ -426,6 +477,7 @@ async function hydrateLiveRecordingInner(): Promise<LiveSnapshot> {
 }
 
 export async function clearLiveRecording(): Promise<void> {
+  persistGeneration += 1;
   stopClock();
   cancelPendingFill();
   transcribeOpts = null;
@@ -444,16 +496,24 @@ export async function clearLiveRecording(): Promise<void> {
   }
   if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
   Object.assign(state, idleState());
-  try {
+  removeStored(LIVE_DRAFT_META_KEY);
+  const generation = persistGeneration;
+  persistChain = persistChain.then(async () => {
+    if (generation !== persistGeneration) return;
     await deleteAudioBlob(LIVE_DRAFT_KEY);
-  } catch (err) {
+  }).catch(err => {
     console.warn('Live recording draft delete failed:', err);
-  }
+  });
   emit();
+  await persistChain;
 }
 
 function persistOnHide(): void {
   flushRecorder();
+  if (state.persistTimer) {
+    clearTimeout(state.persistTimer);
+    state.persistTimer = null;
+  }
   void persistLiveDraftNow();
 }
 

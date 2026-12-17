@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildAiStylePrompt,
   buildAiStyleSummaryPrompt,
+  DEFAULT_AI_STYLE_LAYOUT,
+  isDefaultAiStyleLayout,
   parseAiStyleResult,
   parseAiStyleSummary
 } from './aiStyle';
@@ -66,6 +68,15 @@ describe('buildAiStyleSummaryPrompt', () => {
     expect(prompt).toContain('keyTopics: 2 items');
     expect(prompt).toContain('nextSteps: 2 items');
     expect(prompt).toContain('Do not merge, drop, or add list items');
+  });
+});
+
+describe('isDefaultAiStyleLayout', () => {
+  it('matches the stored default panes and a collapsed report', () => {
+    expect(isDefaultAiStyleLayout(DEFAULT_AI_STYLE_LAYOUT)).toBe(true);
+    expect(isDefaultAiStyleLayout({ ...DEFAULT_AI_STYLE_LAYOUT, split: 40 })).toBe(false);
+    expect(isDefaultAiStyleLayout({ ...DEFAULT_AI_STYLE_LAYOUT, height: 800 })).toBe(false);
+    expect(isDefaultAiStyleLayout({ ...DEFAULT_AI_STYLE_LAYOUT, reportOpen: true })).toBe(false);
   });
 });
 

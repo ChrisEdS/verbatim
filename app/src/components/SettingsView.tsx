@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { AppSettings } from '../types';
+import { AiProviderId, AppSettings } from '../types';
 import { SparklesIcon, CheckCircleIcon, MonitorIcon, SunIcon, MoonIcon } from './Icons';
 import { translations, UiLanguage } from '../data/translations';
 import { GeminiCliStatus, getGeminiCliStatus } from '../services/gemini';
 import { trelloAuthorizeUrl } from '../services/trello';
 import { GeminiModelSelect } from './GeminiModelSelect';
+import {
+  AI_PROVIDER_IDS,
+  normalizeAiProvider,
+  providerIsReady
+} from '../data/aiProviders';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -26,7 +31,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   toggleTheme
 }) => {
   const t = translations[uiLanguage].settings;
-  const tc = translations[uiLanguage].common;
   const tnc = translations[uiLanguage].newCall;
   const [formData, setFormData] = useState<AppSettings>(settings);
   const [savedFeedback, setSavedFeedback] = useState(false);
@@ -37,6 +41,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, []);
 
   const cliReady = Boolean(cliStatus?.authenticated);
+  const provider = normalizeAiProvider(formData.aiProvider);
+  const providerReady = providerIsReady(formData, cliReady);
+
+  const providerLabel = (id: AiProviderId) => {
+    if (id === 'gemini-cli') return t.providerGeminiCli;
+    if (id === 'gemini-api') return t.providerGeminiApi;
+    if (id === 'openai') return t.providerOpenAi;
+    if (id === 'anthropic') return t.providerAnthropic;
+    return t.providerLocal;
+  };
+
+  const statusLabel = () => {
+    if (provider === 'gemini-cli') {
+      return cliReady ? `Gemini CLI · ${cliStatus?.email}` : t.statusCliMissing;
+    }
+    if (provider === 'local') return t.statusLocalReady;
+    if (provider === 'gemini-api' && formData.geminiApiKey?.trim()) return t.statusKeySaved;
+    if (provider === 'openai' && formData.openaiApiKey?.trim()) return t.statusKeySaved;
+    if (provider === 'anthropic' && formData.anthropicApiKey?.trim()) return t.statusKeySaved;
+    return t.statusKeyMissing;
+  };
+
+  const transcriptionNote = () => {
+    if (provider === 'gemini-cli') return t.transcriptionGeminiCli;
+    if (provider === 'gemini-api') return t.transcriptionGeminiApi;
+    if (provider === 'openai') return t.transcriptionOpenAi;
+    return t.transcriptionNeedsText;
+  };
+
+  const audioNotice = () => {
+    if (provider === 'openai') return t.audioNoticeOpenAi;
+    if (provider === 'anthropic' || provider === 'local') return t.audioNoticeTextOnly;
+    return t.audioNoticeGemini;
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,61 +95,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-        {/* Production Status Card */}
         <div className="section-card" style={{ borderLeft: '4px solid var(--success)', padding: '0.75rem 1rem', marginBottom: 0 }}>
           <div className="settings-status-head">
             <h3 className="section-title" style={{ marginBottom: 0, fontSize: '0.95rem' }}>
-              <CheckCircleIcon size={16} style={{ color: cliReady || formData.geminiApiKey?.trim() ? 'var(--success)' : 'var(--text-muted)' }} />
-              Gemini-Verbindung
+              <CheckCircleIcon size={16} style={{ color: providerReady ? 'var(--success)' : 'var(--text-muted)' }} />
+              {t.connectionTitle}
             </h3>
             <span style={{
               fontSize: '0.7rem',
               fontWeight: 700,
-              backgroundColor: cliReady ? 'var(--success-light)' : 'var(--bg-tertiary)',
-              color: cliReady ? 'var(--success)' : 'var(--text-secondary)',
-              border: cliReady ? '1px solid var(--success)' : '1px solid var(--border-color)',
+              backgroundColor: providerReady ? 'var(--success-light)' : 'var(--bg-tertiary)',
+              color: providerReady ? 'var(--success)' : 'var(--text-secondary)',
+              border: providerReady ? '1px solid var(--success)' : '1px solid var(--border-color)',
               padding: '0.15rem 0.4rem',
               borderRadius: '12px'
             }}>
-              {cliReady
-                ? `Gemini CLI · ${cliStatus?.email}`
-                : (formData.geminiApiKey?.trim() ? 'API-Schlüssel gespeichert' : 'CLI nicht verbunden')}
+              {statusLabel()}
             </span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
             <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
-              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Mikrofon & Audio</strong>
-              <span>{tc.googleTransferNotice}</span>
+              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>{uiLanguage === 'en' ? 'Microphone & audio' : 'Mikrofon & Audio'}</strong>
+              <span>{audioNotice()}</span>
             </div>
             <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
-              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Transkription</strong>
-              <span>Nutzt deine Gemini-CLI-Anmeldung. Kein API-Schlüssel nötig.</span>
+              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>{uiLanguage === 'en' ? 'Transcription' : 'Transkription'}</strong>
+              <span>{transcriptionNote()}</span>
             </div>
             <div style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)' }}>
-              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>Datenschutz</strong>
-              <span>Calls bleiben in localStorage. Audio wird über die Gemini CLI verarbeitet.</span>
+              <strong style={{ color: 'var(--text-primary)', display: 'block' }}>{uiLanguage === 'en' ? 'Privacy' : 'Datenschutz'}</strong>
+              <span>{t.privacyCallsLocal}</span>
             </div>
           </div>
         </div>
 
-        {/* API Keys */}
         <div className="section-card" style={{ padding: '0.75rem 1rem', marginBottom: 0 }}>
           <h3 className="section-title" style={{ fontSize: '0.95rem', marginBottom: '0.75rem' }}>
             <SparklesIcon size={16} style={{ color: 'var(--accent)' }} />
-            KI & Transkriptions-Provider
+            {t.aiProvider}
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             <div className="form-row" style={{ alignItems: 'flex-start' }}>
               <div style={{ flex: 1 }}>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
-                  Bevorzugter KI-Provider
+                  {t.preferredProvider}
                 </label>
-                <input
+                <select
                   style={{ width: '100%', padding: '0.3rem', fontSize: '0.8rem' }}
-                  value="Google Gemini CLI"
-                  readOnly
-                />
+                  value={provider}
+                  onChange={e => setFormData({ ...formData, aiProvider: e.target.value as AiProviderId })}
+                >
+                  {AI_PROVIDER_IDS.map(id => (
+                    <option key={id} value={id}>{providerLabel(id)}</option>
+                  ))}
+                </select>
               </div>
               <div style={{
                 marginTop: '1.2rem',
@@ -119,13 +157,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 alignItems: 'center',
                 padding: '0.25rem 0.5rem',
                 borderRadius: '6px',
-                background: 'var(--accent-light)',
-                color: 'var(--accent)',
+                background: providerReady ? 'var(--accent-light)' : 'var(--bg-tertiary)',
+                color: providerReady ? 'var(--accent)' : 'var(--text-secondary)',
                 fontSize: '0.75rem',
                 fontWeight: 600,
                 whiteSpace: 'nowrap'
               }}>
-                {cliReady ? '✓ Gemini CLI aktiv' : 'CLI nicht erreichbar'}
+                {provider === 'gemini-cli'
+                  ? (cliReady ? `✓ ${t.statusCliReady}` : t.statusCliMissing)
+                  : provider === 'local'
+                    ? `✓ ${t.statusLocalReady}`
+                    : (providerReady ? `✓ ${t.statusKeySaved}` : t.statusKeyMissing)}
               </div>
             </div>
 
@@ -133,39 +175,118 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div style={{
                 padding: '0.5rem',
                 borderRadius: '6px',
-                border: formData.aiProvider === 'gemini-cli' ? '1px solid var(--accent)' : '1px solid var(--border-color)',
+                border: '1px solid var(--accent)',
                 background: 'var(--accent-light)'
               }}>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
-                  Optional: Gemini API Key (nur falls CLI nicht reicht)
-                </label>
-                <input
-                  type="password"
-                  placeholder="AIzaSy... (optional)"
-                  style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
-                  value={formData.geminiApiKey || ''}
-                  onChange={e => setFormData({ ...formData, geminiApiKey: e.target.value })}
-                />
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, margin: '0.5rem 0 0.2rem' }}>
-                  Gemini-Modell (CLI)
-                </label>
-                <GeminiModelSelect
-                  value={formData.geminiModel}
-                  uiLanguage={uiLanguage}
-                  onChange={geminiModel => {
-                    const next = { ...formData, geminiModel };
-                    setFormData(next);
-                    onSaveSettings(next);
-                  }}
-                />
-                <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', margin: '0.3rem 0 0' }}>
-                  {uiLanguage === 'en'
-                    ? 'Used by the local Gemini CLI (`gemini -m …`). If a model is out of quota, the app tries a fallback.'
-                    : 'Wird von der lokalen Gemini CLI genutzt (`gemini -m …`). Bei Quota weicht die App auf ein Fallback aus.'}
-                </p>
+                {provider === 'gemini-cli' || provider === 'gemini-api' ? (
+                  <>
+                    {provider === 'gemini-api' ? (
+                      <>
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                          {t.geminiApiKeyRequired}
+                        </label>
+                        <input
+                          type="password"
+                          placeholder="AIzaSy..."
+                          style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                          value={formData.geminiApiKey || ''}
+                          onChange={e => setFormData({ ...formData, geminiApiKey: e.target.value })}
+                        />
+                      </>
+                    ) : null}
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, margin: provider === 'gemini-api' ? '0.5rem 0 0.2rem' : '0 0 0.2rem' }}>
+                      {provider === 'gemini-api' ? t.geminiModelApi : t.geminiModelCli}
+                    </label>
+                    <GeminiModelSelect
+                      value={formData.geminiModel}
+                      uiLanguage={uiLanguage}
+                      onChange={geminiModel => {
+                        const next = { ...formData, geminiModel };
+                        setFormData(next);
+                        onSaveSettings(next);
+                      }}
+                    />
+                    {provider === 'gemini-cli' && (
+                      <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', margin: '0.3rem 0 0' }}>
+                        {t.geminiCliHint}
+                      </p>
+                    )}
+                  </>
+                ) : null}
+
+                {provider === 'openai' ? (
+                  <>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                      {t.openaiApiKey}
+                    </label>
+                    <input
+                      type="password"
+                      placeholder="sk-..."
+                      style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                      value={formData.openaiApiKey || ''}
+                      onChange={e => setFormData({ ...formData, openaiApiKey: e.target.value })}
+                    />
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, margin: '0.5rem 0 0.2rem' }}>
+                      {t.openaiModel}
+                    </label>
+                    <input
+                      placeholder="gpt-4o-mini"
+                      style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                      value={formData.openaiModel || ''}
+                      onChange={e => setFormData({ ...formData, openaiModel: e.target.value })}
+                    />
+                  </>
+                ) : null}
+
+                {provider === 'anthropic' ? (
+                  <>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                      {t.anthropicApiKey}
+                    </label>
+                    <input
+                      type="password"
+                      placeholder="sk-ant-..."
+                      style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                      value={formData.anthropicApiKey || ''}
+                      onChange={e => setFormData({ ...formData, anthropicApiKey: e.target.value })}
+                    />
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, margin: '0.5rem 0 0.2rem' }}>
+                      {t.anthropicModel}
+                    </label>
+                    <input
+                      placeholder="claude-sonnet-4-5"
+                      style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                      value={formData.anthropicModel || ''}
+                      onChange={e => setFormData({ ...formData, anthropicModel: e.target.value })}
+                    />
+                  </>
+                ) : null}
+
+                {provider === 'local' ? (
+                  <>
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>
+                      {t.localBaseUrl}
+                    </label>
+                    <input
+                      placeholder="http://127.0.0.1:11434/v1"
+                      style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                      value={formData.localBaseUrl || ''}
+                      onChange={e => setFormData({ ...formData, localBaseUrl: e.target.value })}
+                    />
+                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, margin: '0.5rem 0 0.2rem' }}>
+                      {t.localModel}
+                    </label>
+                    <input
+                      placeholder="llama3.2"
+                      style={{ width: '100%', fontFamily: 'var(--font-mono)', padding: '0.3rem', fontSize: '0.8rem' }}
+                      value={formData.localModel || ''}
+                      onChange={e => setFormData({ ...formData, localModel: e.target.value })}
+                    />
+                  </>
+                ) : null}
               </div>
             </div>
-            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>{tc.googleTransferNotice}</p>
+            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>{audioNotice()}</p>
           </div>
         </div>
 

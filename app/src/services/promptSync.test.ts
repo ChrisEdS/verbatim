@@ -11,5 +11,8 @@ describe('promptSync', () => {
     await expect(
       localPromptAdapter.trace({ type: 'playground', model: 'AIzaSyDummyKeyValueLongEnough12345' })
     ).rejects.toThrow(/API key/);
+    await expect(
+      localPromptAdapter.trace({ type: 'playground', model: 'sk-ant-abcdefghijklmnopqrstuvwxyz' })
+    ).rejects.toThrow(/API key/);
   });
 });

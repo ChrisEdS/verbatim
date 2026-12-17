@@ -38,6 +38,14 @@ export function saveAiStyleLayout(layout: AiStyleLayout): void {
   });
 }
 
+export function isDefaultAiStyleLayout(layout: AiStyleLayout): boolean {
+  return (
+    layout.reportOpen === DEFAULT_AI_STYLE_LAYOUT.reportOpen
+    && layout.split === DEFAULT_AI_STYLE_LAYOUT.split
+    && layout.height === DEFAULT_AI_STYLE_LAYOUT.height
+  );
+}
+
 export interface AiStyleResult {
   text: string;
   changes: string[];
@@ -70,8 +78,8 @@ export interface AiStyleDraft {
 
 const LEVEL_GUIDE: Record<AiStyleLevel, string> = {
   1: 'Level 1 (light): Remove only obvious filler openers/closers, AI vocabulary, and emojis. Keep sentence structure largely intact. Changes: minimal.',
-  2: 'Level 2 (medium): Also tighten sentences, vary rhythm, dissolve rhetorical patterns, turn bullet lists into prose where that helps, and make abstract claims more concrete. Length: about 10-20% shorter.',
-  3: 'Level 3 (radical): Rewrite the text at its core. Direct, concrete language, active verbs, a clear stance; colloquial wording or contractions if the tone fits. Cut anything that carries no information. Length: about 20-40% shorter. Facts stay exact.'
+  2: 'Level 2 (medium): Tighten sentences, vary rhythm, dissolve rhetorical patterns, turn bullet lists into prose where helpful, and make abstract claims concrete. Length: about 10-20% shorter.',
+  3: 'Level 3 (radical): Rewrite at the core. Use direct, concrete language and active verbs. Clear stance, natural flow. Cut anything that carries no information. Length: about 20-40% shorter. Facts stay exact.'
 };
 
 const TONE_GUIDE: Record<DictationTone, string> = {
@@ -81,7 +89,7 @@ const TONE_GUIDE: Record<DictationTone, string> = {
   excited: 'Tone: warmer and more energetic, without hype or slogans.'
 };
 
-const EDITOR_RULES = `You are an experienced editor. Rewrite text that sounds like AI so it reads as if a competent human wrote it. Content, facts, numbers, names, and core claims stay unchanged. Invent nothing.
+const EDITOR_RULES = `You are an experienced editor. Your task is to rewrite AI-sounding text so it reads as if a competent human wrote it. Content, facts, numbers, names, and core claims MUST remain unchanged. Invent nothing.
 
 TYPICAL AI PATTERNS TO REMOVE
 1. Stock openers and closers: "In today's fast-paced world", "It is important to note", "In summary", "Let's dive in", "Hope this helps"; German: "In der heutigen schnelllebigen Welt", "Es ist wichtig zu beachten", "Zusammenfassend lässt sich sagen", "Lass uns eintauchen", "Hoffentlich hilft dir das weiter".
@@ -96,7 +104,7 @@ RULES
 - Do not invent facts, numbers, quotes, or examples.
 - Leave technical terms, proper names, code, and quotations unchanged.
 - Do not introduce new AI patterns (no em-dash chains, no "not only…but" constructions).
-- Write concrete instead of abstract, active instead of passive, and prefer simple words.
+- Be concrete instead of abstract, active instead of passive, and prefer simple, direct words.
 - If a passage is empty of content, cut it rather than rephrase it.
 - Reply in the language of the input text.`;
 

@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { CallRecord, AppSettings, ActionItem, AppView } from './types';
+import {
+  DEFAULT_ANTHROPIC_MODEL,
+  DEFAULT_LOCAL_BASE_URL,
+  DEFAULT_LOCAL_MODEL,
+  DEFAULT_OPENAI_MODEL,
+  normalizeAiProvider
+} from './data/aiProviders';
 import { normalizeParticipants } from './services/participants';
 import { applyTodoPatch, normalizeCallTodos } from './services/todos';
 import { purgeCallAudio, sanitizeCallForStorage } from './services/calls';
@@ -34,6 +41,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: 'gemini-cli',
   geminiApiKey: '',
   geminiModel: 'gemini-3.1-flash-lite',
+  openaiApiKey: '',
+  openaiModel: DEFAULT_OPENAI_MODEL,
+  anthropicApiKey: '',
+  anthropicModel: DEFAULT_ANTHROPIC_MODEL,
+  localBaseUrl: DEFAULT_LOCAL_BASE_URL,
+  localModel: DEFAULT_LOCAL_MODEL,
   defaultLanguage: 'de',
   uiLanguage: 'de',
   defaultExportFormat: 'markdown',
@@ -66,6 +79,7 @@ export const App: React.FC = () => {
   const [storageError, setStorageError] = useState<string | null>(null);
   const [recordingConsent, setRecordingConsent] = useState(loadRecordingConsent);
 
+  const [restoredLive, setRestoredLive] = useState(false);
   const [calls, setCalls] = useState<CallRecord[]>(() => {
     const saved = loadJson<CallRecord[] | null>('call_summarizer_calls', null);
     const samplesById = new Map(initialCalls.map(call => [call.id, call]));
@@ -85,6 +99,23 @@ export const App: React.FC = () => {
     return initialCalls.map(c => normalizeCallTodos({ ...c, isSample: true }));
   });
 
+  const callsRef = useRef(calls);
+  callsRef.current = calls;
+
+  const writeCalls = (next: CallRecord[]) => {
+    callsRef.current = next;
+    try {
+      saveJson('call_summarizer_calls', next.map(sanitizeCallForStorage));
+      setStorageError(null);
+    } catch (err) {
+      const msg =
+        err instanceof StorageQuotaError
+          ? translations[uiLanguage].common.storageFull
+          : translations[uiLanguage].common.storageSaveFailed;
+      setStorageError(msg);
+    }
+  };
+
   useEffect(() => {
     try {
       saveJson(
@@ -101,10 +132,16 @@ export const App: React.FC = () => {
     }
   }, [calls, uiLanguage]);
 
+  useEffect(() => {
+    void hydrateLiveRecording().then(snap => {
+      if (liveHasUnsavedDraft(snap)) setRestoredLive(true);
+    });
+  }, []);
+
   const [settings, setSettings] = useState<AppSettings>(() => {
     const saved = loadJson<Partial<AppSettings> | null>('call_summarizer_settings', null);
     if (saved) {
-      return { ...DEFAULT_SETTINGS, ...saved, aiProvider: 'gemini-cli' };
+      return { ...DEFAULT_SETTINGS, ...saved, aiProvider: normalizeAiProvider(saved.aiProvider) };
     }
     return DEFAULT_SETTINGS;
   });
@@ -148,14 +185,11 @@ export const App: React.FC = () => {
     try {
       const snap = await hydrateLiveRecording();
       if (liveHasUnsavedDraft(snap)) {
-        const keep = window.confirm(translations[uiLanguage].newCall.restoreConfirm);
-        if (keep) {
-          setCallModalIntent('resume');
-          setCallModalNonce(n => n + 1);
-          setIsModalOpen(true);
-          return;
-        }
-        await clearLiveRecording();
+        setRestoredLive(false);
+        setCallModalIntent('resume');
+        setCallModalNonce(n => n + 1);
+        setIsModalOpen(true);
+        return;
       }
       setCallModalIntent('new');
       setCallModalNonce(n => n + 1);
@@ -209,13 +243,20 @@ export const App: React.FC = () => {
   );
 
   const handleCallCreated = (newCall: CallRecord) => {
-    setCalls([normalizeCallTodos(newCall), ...calls]);
+    const next = [normalizeCallTodos(newCall), ...callsRef.current.filter(call => call.id !== newCall.id)];
+    writeCalls(next);
+    setCalls(next);
     setSelectedCallId(newCall.id);
     setCurrentView('dashboard');
   };
 
   const handleUpdateCall = (updatedCall: CallRecord) => {
-    setCalls(calls.map(c => (c.id === updatedCall.id ? updatedCall : c)));
+    const normalized = normalizeCallTodos(updatedCall);
+    const next = callsRef.current.some(call => call.id === normalized.id)
+      ? callsRef.current.map(call => (call.id === normalized.id ? normalized : call))
+      : [normalized, ...callsRef.current];
+    writeCalls(next);
+    setCalls(next);
   };
 
   const handleDeleteCall = (callId: string, e: React.MouseEvent) => {
@@ -351,6 +392,33 @@ export const App: React.FC = () => {
       onRecordingConsentChange={grantRecordingConsent}
     >
       <div className="app-layout">
+        {restoredLive && !isModalOpen && (
+          <div className="app-restore-banner" role="status">
+            <span>{translations[uiLanguage].newCall.restoredBanner}</span>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setRestoredLive(false);
+                setCallModalIntent('resume');
+                setCallModalNonce(n => n + 1);
+                setIsModalOpen(true);
+              }}
+            >
+              {translations[uiLanguage].newCall.restoredResume}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setRestoredLive(false);
+                void clearLiveRecording();
+              }}
+            >
+              {translations[uiLanguage].newCall.restoredDiscard}
+            </button>
+          </div>
+        )}
         {storageError && (
           <div className="app-storage-error" role="alert">
             {storageError}
@@ -387,6 +455,7 @@ export const App: React.FC = () => {
           onClose={() => setIsModalOpen(false)}
           onRequestOpen={resumeCallModal}
           onCallCreated={handleCallCreated}
+          onUpdateCall={handleUpdateCall}
           onUpdateSettings={patch => handleSaveSettings({ ...settings, ...patch })}
           settings={settings}
           uiLanguage={uiLanguage}

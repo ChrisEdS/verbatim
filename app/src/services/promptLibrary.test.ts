@@ -7,12 +7,22 @@ import {
   diffLines,
   duplicatePromptRecord,
   filterPrompts,
+  normalizeStoredPrompts,
   rollbackPromptRecord,
   updatePromptRecord,
   versionsForPrompt
 } from './promptLibrary';
 
 describe('promptLibrary', () => {
+  it('keeps a raw library that cannot be normalized instead of treating it as empty', () => {
+    const parsed = normalizeStoredPrompts({
+      schemaVersion: 1,
+      prompts: [{ title: 'still stored' } as never]
+    });
+    expect(parsed.rawCount).toBe(1);
+    expect(parsed.prompts).toEqual([]);
+  });
+
   it('creates an immutable first version', () => {
     const { prompt, version } = createPromptRecord({
       title: 'Recap',

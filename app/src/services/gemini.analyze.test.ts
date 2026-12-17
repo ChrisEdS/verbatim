@@ -76,4 +76,47 @@ describe('analyzeCallWithGemini fallbacks', () => {
     expect(result.summary.executiveSummary).toMatch(/Live-Text/);
     expect(result.transcript.length).toBeGreaterThan(0);
   });
+
+  it('refuses audio-only analysis for Anthropic without a transcript', async () => {
+    await expect(
+      analyzeCallWithGemini({
+        provider: 'anthropic',
+        anthropicApiKey: 'sk-ant-test',
+        language: 'de',
+        title: 'SUSE',
+        participants: ['Alex'],
+        callDate: '16. Dezember 2026',
+        audio: { mimeType: 'audio/webm', base64: 'aaa' }
+      })
+    ).rejects.toThrow(/Transkript/);
+  });
+
+  it('transcribes with OpenAI then summarizes the text', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ text: 'Wir sprechen über SUSE.' }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          text: JSON.stringify({
+            transcript: [{ speaker: 'Alex', startTime: 0, endTime: 1, text: 'Wir sprechen über SUSE.' }],
+            executiveSummary: 'Kurzfassung nach Whisper.'
+          })
+        })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await analyzeCallWithGemini({
+      provider: 'openai',
+      openaiApiKey: 'sk-test',
+      language: 'de',
+      title: 'SUSE',
+      participants: ['Alex'],
+      callDate: '16. Dezember 2026',
+      audio: { mimeType: 'audio/webm', base64: 'aaa' }
+    });
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/llm/openai/transcribe');
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/llm/openai');
+    expect(result.summary.executiveSummary).toMatch(/Whisper/);
+  });
 });

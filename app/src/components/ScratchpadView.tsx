@@ -119,8 +119,7 @@ export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage; settings: AppSet
     setStripError(null);
     try {
       const result = await stripAiStyle({
-        apiKey: settings.geminiApiKey || '',
-        model: settings.geminiModel,
+        settings,
         text: active.body,
         level: stripLevel,
         tone: style.tone,

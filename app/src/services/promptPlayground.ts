@@ -1,4 +1,4 @@
-import { LibraryPrompt, PromptTestCase } from '../types';
+import { AppSettings, LibraryPrompt, PromptTestCase } from '../types';
 import { generateGeminiText, TokenUsage } from './gemini';
 import { newId } from './dictation';
 import { extractVariables } from './promptWriter';
@@ -43,6 +43,7 @@ export function wouldExceedTokenLimit(used: TokenUsage, nextPromptChars: number,
 export async function runPlayground(opts: {
   template: string;
   inputs: Record<string, string>;
+  appSettings?: AppSettings;
   apiKey?: string;
   model?: string;
   used?: TokenUsage;
@@ -55,6 +56,7 @@ export async function runPlayground(opts: {
     throw new Error('tokenLimitReached');
   }
   const generated = await generateGeminiText({
+    settings: opts.appSettings,
     apiKey: opts.apiKey,
     model: opts.model,
     systemInstruction: PLAYGROUND_SYSTEM_PREAMBLE,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addTokenUsage, estimateTokenUsage, usageFromMetadata } from './gemini';
+import { addTokenUsage, estimateTokenUsage, shortGeminiError, usageFromMetadata } from './gemini';
 
 describe('token usage helpers', () => {
   it('estimates tokens from character length', () => {
@@ -25,5 +25,10 @@ describe('token usage helpers', () => {
       { promptTokens: 1, completionTokens: 1, totalTokens: 2, estimated: true }
     );
     expect(sum).toEqual({ promptTokens: 3, completionTokens: 4, totalTokens: 7, estimated: true });
+  });
+
+  it('redacts OpenAI and Anthropic keys in error text', () => {
+    expect(shortGeminiError('failed sk-ant-abcdefghijklmnopqrstuvwxyz here')).not.toMatch(/sk-ant-abcdefghijklmnopqrstuvwxyz/);
+    expect(shortGeminiError('failed sk-proj-abcdefghijklmnopqrstuvwxyz here')).not.toMatch(/sk-proj-abcdefghijklmnopqrstuvwxyz/);
   });
 });
