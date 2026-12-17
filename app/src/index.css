@@ -2153,22 +2153,6 @@ code {
   font-weight: 700;
 }
 
-.dropzone {
-  border: 2px dashed var(--border-light);
-  border-radius: var(--radius-lg);
-  padding: 2.5rem 1.5rem;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.2s;
-  background-color: var(--bg-tertiary);
-  margin-bottom: 1rem;
-}
-
-.dropzone:hover {
-  border-color: var(--accent);
-  background-color: var(--accent-light);
-}
-
 .recording-box {
   background-color: var(--bg-tertiary);
   border: 1px solid var(--border-color);
@@ -2394,11 +2378,6 @@ select:focus-visible,
 
 .recording-start .btn-primary {
   align-self: center;
-}
-
-.dropzone.is-dragover {
-  border-color: var(--accent);
-  background-color: var(--accent-light);
 }
 
 .status-chip {

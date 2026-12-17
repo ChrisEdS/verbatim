@@ -9,7 +9,7 @@ The app lives in `app/` (React 18, TypeScript, Vite).
 
 ## Features
 
-- Live recording (microphone) and file upload (MP3, M4A, WAV, WebM, MP4)
+- Live recording (microphone) and transcript import
 - Transcript with speaker separation, summary, topics, decisions, risks, and to-dos
 - Dictation home including dictionary, snippets, writing style, and scratchpad
 - Export: Markdown, print/PDF, email draft (`mailto:`), calendar (`.ics`)
@@ -35,7 +35,7 @@ Sample data in the screenshots is fictional demo content shipped with the app.
 
 ![Dictation home with greeting, stats, and voice profile](docs/screenshots/dictation.png)
 
-![New Call modal for upload, live recording, or transcript import](docs/screenshots/new-call.png)
+![New Call modal for live recording or transcript import](docs/screenshots/new-call.png)
 
 ## Prerequisites
 
@@ -91,6 +91,6 @@ CI (`.github/workflows/ci.yml`): `npm ci`, tests, `tsc --noEmit`, lint.
 - **Consent before the microphone:** Live recording and dictation start only after a confirmed checkbox. Recording non-public conversations without consent can be a criminal offence under **§ 201 StGB**. A global consent flag can be stored in Settings.
 - **Local:** Call metadata and transcripts in `localStorage`; **audio in IndexedDB**. Prompt Studio prompts, versions, and test cases are also local (`call_summarizer_prompt_*`). Both are unencrypted in the browser, not in a cloud belonging to this repo. Prompt Studio does not attach call recordings or transcripts.
 - **Chosen AI provider:** Audio and/or transcripts are sent to Gemini (CLI or API), OpenAI, Anthropic, or your local model, depending on Settings. Anthropic and local models analyze text only (paste a transcript, or use Gemini/OpenAI for recordings). There is **no** technical guarantee that a cloud provider will not use the data for model training — see their terms.
-- **Upload limit:** about **100 MB** per file (browser/Base64 path).
+- **Recording limit:** about **100 MB** per live recording (browser/Base64 path).
 - **Deletion:** individual calls or all local data in Settings; optionally remove audio after transcription.
 - API keys stay local and are not encrypted.

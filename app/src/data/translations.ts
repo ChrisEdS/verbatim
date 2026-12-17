@@ -326,7 +326,6 @@ export const translations = {
     },
     newCall: {
       title: 'Neuen Call anlegen & analysieren',
-      tabUpload: 'Audio / Video Upload',
       tabRecord: 'Live-Aufnahme',
       tabImport: 'Transkript Import',
       fieldTitle: 'Titel des Meetings',
@@ -350,11 +349,8 @@ export const translations = {
       autoDeleteAudio: 'Audio nach der Transkription automatisch löschen (Datensparsamkeit)',
       cancel: 'Abbrechen',
       startAnalysis: 'Transkription & KI-Analyse starten',
-      dragDropText: 'Ziehe eine Audio- oder Videodatei hierher oder klicke zum Durchsuchen',
-      dropFormats: 'Unterstützt MP3, M4A, WAV, WebM, MP4 (bis {n} MB)',
       consentBeforeMic:
         'Ohne Einwilligung startet keine Mikrofon-Aufnahme (DSGVO / § 201 StGB).',
-      fileSelected: 'Ausgewählte Datei:',
       startRecord: 'Aufnahme starten',
       stopRecord: 'Aufnahme stoppen',
       recordingActive: 'Aufnahme läuft...',
@@ -896,7 +892,6 @@ export const translations = {
     },
     newCall: {
       title: 'Create & Analyze New Call',
-      tabUpload: 'Audio / Video Upload',
       tabRecord: 'Live Recording',
       tabImport: 'Import Transcript',
       fieldTitle: 'Meeting Title',
@@ -920,11 +915,8 @@ export const translations = {
       autoDeleteAudio: 'Automatically delete audio after transcription (data minimization)',
       cancel: 'Cancel',
       startAnalysis: 'Start Transcription & AI Analysis',
-      dragDropText: 'Drag and drop an audio or video file here or click to browse',
-      dropFormats: 'Supports MP3, M4A, WAV, WebM, MP4 (up to {n} MB)',
       consentBeforeMic:
         'Microphone capture stays disabled until consent is confirmed (GDPR / local law).',
-      fileSelected: 'Selected file:',
       startRecord: 'Start Recording',
       stopRecord: 'Stop Recording',
       recordingActive: 'Recording in progress...',

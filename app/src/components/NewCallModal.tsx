@@ -4,7 +4,7 @@ import { ParticipantEditor } from './ParticipantEditor';
 import { compactParticipants, firstParticipantName, participantLabels } from '../services/participants';
 import { ModelField } from './ModelField';
 import { modelForProvider, modelPatchForProvider, normalizeAiProvider, providerIsReady } from '../data/aiProviders';
-import { CollapseIcon, ExpandIcon, UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
+import { CollapseIcon, ExpandIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
 import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
 import { useInNoteSearch } from '../hooks/useInNoteSearch';
 import { useModalA11y } from '../hooks/useModalA11y';
@@ -78,29 +78,21 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 }) => {
   const t = translations[uiLanguage].newCall;
   const tc = translations[uiLanguage].common;
-  const uploadLimitLabel = String(MAX_INLINE_MB);
-  const uploadMaxError = tc.uploadMaxSize.replace('{n}', uploadLimitLabel);
-  const dropFormatsLabel = t.dropFormats.replace('{n}', uploadLimitLabel);
+  const uploadMaxError = tc.uploadMaxSize.replace('{n}', String(MAX_INLINE_MB));
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>('upload');
+  const [activeTab, setActiveTab] = useState<'record' | 'transcript'>('record');
   const [title, setTitleState] = useState('');
   const [participants, setParticipants] = useState<CallParticipant[]>([{ name: '', role: '' }]);
   const [language, setLanguage] = useState<'de' | 'en'>(settings?.defaultLanguage || 'de');
   const [localConsent, setLocalConsent] = useState(false);
   const [template, setTemplate] = useState<MeetingTemplate>(settings?.meetingTemplate || 'standard');
   const [autoDeleteAudio, setAutoDeleteAudio] = useState(Boolean(settings?.autoDeleteAudio));
-  const [dragOver, setDragOver] = useState(false);
 
   const consentChecked = recordingConsent ?? localConsent;
   const setConsentChecked = (value: boolean) => {
     setLocalConsent(value);
     onRecordingConsentChange?.(value);
   };
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [uploadedFile, setUploadedFile] = useState<File | null>(null);
-  const [fileAudioUrl, setFileAudioUrl] = useState<string | null>(null);
-  const [fileDurationSec, setFileDurationSec] = useState<number>(0);
 
   const [live, setLive] = useState(getLiveSnapshot);
   const isRecording = live.status === 'recording' || live.status === 'paused';
@@ -183,8 +175,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     return () => setLiveDeviceLostHandler(null);
   }, [tc.micDeviceLost]);
 
-  const fileAudioUrlRef = useRef<string | null>(null);
-  fileAudioUrlRef.current = fileAudioUrl;
   const committedCallIdRef = useRef<string | null>(null);
   const callCommittedRef = useRef(false);
   const settingsRef = useRef(settings);
@@ -200,30 +190,22 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       return;
     }
     const currentSettings = settingsRef.current;
-    if (fileAudioUrlRef.current) {
-      URL.revokeObjectURL(fileAudioUrlRef.current);
-      fileAudioUrlRef.current = null;
-    }
     setTitleState('');
     setPrivateNotesState('');
     setParticipants([{ name: '', role: '' }]);
     setLanguage(currentSettings?.defaultLanguage || 'de');
     setTemplate(currentSettings?.meetingTemplate || 'standard');
     setAutoDeleteAudio(Boolean(currentSettings?.autoDeleteAudio));
-    setUploadedFile(null);
-    setFileAudioUrl(null);
-    setFileDurationSec(0);
     setPastedTranscript('');
     setTranscriptSegmentsCount(0);
     setProcessingError(null);
     setMicError(null);
     setProgressStage('');
     setIsProcessing(false);
-    setActiveTab('upload');
+    setActiveTab('record');
     setLiveFocus('both');
     committedCallIdRef.current = null;
     callCommittedRef.current = false;
-    if (fileInputRef.current) fileInputRef.current.value = '';
     if (transcriptInputRef.current) transcriptInputRef.current.value = '';
   }, [isOpen, openIntent, openNonce]);
 
@@ -243,32 +225,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       void persistLiveDraftNow();
     };
   }, []);
-
-  const applyFile = (file: File) => {
-    if (file.size > MAX_INLINE_BYTES) {
-      setProcessingError(uploadMaxError);
-      return;
-    }
-    setProcessingError(null);
-    if (fileAudioUrl) URL.revokeObjectURL(fileAudioUrl);
-    setUploadedFile(file);
-    const url = URL.createObjectURL(file);
-    setFileAudioUrl(url);
-    const tempAudio = new Audio(url);
-    tempAudio.onloadedmetadata = () => {
-      const dur = Math.round(tempAudio.duration);
-      setFileDurationSec(!isNaN(dur) && dur > 0 ? dur : 120);
-    };
-    if (!title.trim()) {
-      const suggested = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-      setTitle(suggested.charAt(0).toUpperCase() + suggested.slice(1));
-    }
-  };
-
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) applyFile(file);
-  };
 
   const startLiveRecording = async () => {
     if (!consentChecked) {
@@ -349,27 +305,13 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       year: 'numeric'
     });
 
-    let audioSource: Blob | File | null = null;
+    let audioSource: Blob | null = null;
     let audioMime = '';
     let realDuration = 0;
     let parsedTranscript: ReturnType<typeof parseTranscriptContent>['segments'] | undefined;
     let transcriptText: string | undefined;
 
-    if (activeTab === 'upload') {
-      if (!uploadedFile) {
-        setProcessingError(
-          uiLanguage === 'en' ? 'Select an audio or video file first.' : 'Bitte wähle zuerst eine Audio- oder Videodatei aus.'
-        );
-        return;
-      }
-      if (uploadedFile.size > MAX_INLINE_BYTES) {
-        setProcessingError(uploadMaxError);
-        return;
-      }
-      audioSource = uploadedFile;
-      audioMime = uploadedFile.type || 'audio/mpeg';
-      realDuration = fileDurationSec > 0 ? fileDurationSec : 0;
-    } else if (activeTab === 'record') {
+    if (activeTab === 'record') {
       const blob = stoppedBlob || recordedAudioBlob;
       transcriptText = recordedTranscriptInput.trim() || liveTranscript.trim() || undefined;
       if (!blob && !transcriptText) {
@@ -641,14 +583,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
             <div className="modal-source-tabs">
               <button
                 type="button"
-                className={`btn-secondary ${activeTab === 'upload' ? 'btn-primary' : ''}`}
-                onClick={() => setActiveTab('upload')}
-              >
-                <UploadIcon size={16} />
-                <span>{t.tabUpload}</span>
-              </button>
-              <button
-                type="button"
                 className={`btn-secondary ${activeTab === 'record' ? 'btn-primary' : ''}`}
                 onClick={() => setActiveTab('record')}
               >
@@ -666,55 +600,12 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
             </div>
 
             <input
-              ref={fileInputRef}
-              type="file"
-              accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.webm,.ogg,.aac,.flac"
-              style={{ display: 'none' }}
-              onChange={handleFileSelect}
-            />
-            <input
               ref={transcriptInputRef}
               type="file"
               accept=".vtt,.srt,.txt,.json"
               style={{ display: 'none' }}
               onChange={handleTranscriptFileSelect}
             />
-
-            {activeTab === 'upload' && (
-              <div
-                className={`dropzone ${dragOver ? 'is-dragover' : ''}`}
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={e => {
-                  e.preventDefault();
-                  setDragOver(true);
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={e => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) applyFile(file);
-                }}
-                role="button"
-                tabIndex={0}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-              >
-                <UploadIcon size={32} style={{ color: 'var(--accent)', marginBottom: '0.5rem' }} />
-                <p style={{ fontWeight: 600, marginBottom: '0.25rem' }}>
-                  {uploadedFile ? `✓ ${t.fileSelected} ${uploadedFile.name}` : t.dragDropText}
-                </p>
-                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  {uploadedFile
-                    ? `${(uploadedFile.size / (1024 * 1024)).toFixed(1)} MB • ${formatClock(fileDurationSec)}`
-                    : dropFormatsLabel}
-                </p>
-              </div>
-            )}
 
             {activeTab === 'record' && (
               <div className="recording-box">
