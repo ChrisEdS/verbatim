@@ -89,7 +89,10 @@ export type AppView =
   | 'snippets'
   | 'style'
   | 'scratchpad'
+  | 'aiStyle'
   | 'settings';
+
+export type AiStyleLevel = 1 | 2 | 3;
 
 export type DictationTone = 'formal' | 'casual' | 'very_casual' | 'excited';
 export type DictationCleanup = 'none' | 'light' | 'medium';

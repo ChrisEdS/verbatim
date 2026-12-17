@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { DictationCleanup, DictationTone, ScratchNote, UiLanguage } from '../types';
+import { AiStyleLevel, AppSettings, DictationCleanup, DictationTone, ScratchNote, UiLanguage } from '../types';
 import { translations } from '../data/translations';
 import { useDictation } from '../context/DictationContext';
 import { countWords } from '../services/dictation';
-import { CopyIcon, MicIcon, PlusIcon, SearchIcon, TrashIcon, TypeIcon, WandIcon } from './Icons';
+import { GeminiError, shortGeminiError, stripAiStyle } from '../services/gemini';
+import { CopyIcon, EraserIcon, MicIcon, PlusIcon, SearchIcon, TrashIcon, TypeIcon, WandIcon } from './Icons';
+import { AiStyleMenu } from './AiStyleMenu';
+import { AiStyleResultBar } from './AiStyleResultBar';
 
-export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage }> = ({ uiLanguage }) => {
+export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage; settings: AppSettings }> = ({ uiLanguage, settings }) => {
   const t = translations[uiLanguage].dictation;
   const {
     scratchNotes,
@@ -27,9 +30,17 @@ export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage }> = ({ uiLanguag
   const [copied, setCopied] = useState(false);
   const [query, setQuery] = useState('');
   const [styleOpen, setStyleOpen] = useState(false);
+  const [stripOpen, setStripOpen] = useState(false);
+  const [stripLevel, setStripLevel] = useState<AiStyleLevel>(2);
+  const [stripAudience, setStripAudience] = useState('');
+  const [stripBusy, setStripBusy] = useState(false);
+  const [stripError, setStripError] = useState<string | null>(null);
+  const [stripReport, setStripReport] = useState<{ changes: string[]; uncertainties: string[] } | null>(null);
+  const [previousBody, setPreviousBody] = useState<string | null>(null);
   const saveTimer = useRef<number | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const styleRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
 
   const stored = scratchNotes.find(n => n.id === activeId) || null;
   const active = draft && draft.id === activeId ? draft : stored;
@@ -49,13 +60,21 @@ export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage }> = ({ uiLanguag
   }, [activeId, scratchNotes]);
 
   useEffect(() => {
-    if (!styleOpen) return;
+    setStripReport(null);
+    setPreviousBody(null);
+    setStripError(null);
+  }, [activeId]);
+
+  useEffect(() => {
+    if (!styleOpen && !stripOpen) return;
     const onDown = (event: MouseEvent) => {
-      if (!styleRef.current?.contains(event.target as Node)) setStyleOpen(false);
+      const target = event.target as Node;
+      if (styleOpen && !styleRef.current?.contains(target)) setStyleOpen(false);
+      if (stripOpen && !stripRef.current?.contains(target)) setStripOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [styleOpen]);
+  }, [styleOpen, stripOpen]);
 
   const scheduleSave = (note: ScratchNote) => {
     setDraft(note);
@@ -88,9 +107,45 @@ export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage }> = ({ uiLanguag
   };
 
   const polish = async () => {
-    if (!active?.body.trim() || isPolishing || isRecording) return;
+    if (!active?.body.trim() || isPolishing || isRecording || stripBusy) return;
     const next = await polishText(active.body);
     if (next && next !== active.body) scheduleSave({ ...active, body: next });
+  };
+
+  const strip = async () => {
+    if (!active?.body.trim() || isPolishing || isRecording || stripBusy) return;
+    setStripOpen(false);
+    setStripBusy(true);
+    setStripError(null);
+    try {
+      const result = await stripAiStyle({
+        apiKey: settings.geminiApiKey || '',
+        model: settings.geminiModel,
+        text: active.body,
+        level: stripLevel,
+        tone: style.tone,
+        audience: stripAudience
+      });
+      if (result.text && result.text !== active.body) {
+        setPreviousBody(active.body);
+        setStripReport({ changes: result.changes, uncertainties: result.uncertainties });
+        scheduleSave({ ...active, body: result.text });
+      }
+    } catch (err) {
+      const message = err instanceof GeminiError
+        ? shortGeminiError(err.message, uiLanguage)
+        : (uiLanguage === 'en' ? 'Could not rewrite this note with Gemini.' : 'Die Notiz konnte mit Gemini nicht überarbeitet werden.');
+      setStripError(message);
+    } finally {
+      setStripBusy(false);
+    }
+  };
+
+  const undoStrip = () => {
+    if (!active || previousBody === null) return;
+    scheduleSave({ ...active, body: previousBody });
+    setPreviousBody(null);
+    setStripReport(null);
   };
 
   const tones: Array<{ id: DictationTone; label: string }> = [
@@ -153,29 +208,38 @@ export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage }> = ({ uiLanguag
 
           {active && (
             <div className="scratch-editor">
-              {micError && (
-                <p className="hub-mic-error" role="alert">{micError}</p>
+              {(micError || stripError) && (
+                <p className="hub-mic-error" role="alert">{micError || stripError}</p>
               )}
               <input
                 value={active.title}
                 placeholder={t.untitledNote}
                 onChange={e => scheduleSave({ ...active, title: e.target.value })}
-                disabled={isPolishing}
+                disabled={isPolishing || stripBusy}
               />
               <textarea
                 ref={bodyRef}
                 value={active.body}
                 placeholder={t.scratchPlaceholder}
                 onChange={e => scheduleSave({ ...active, body: e.target.value })}
-                disabled={isPolishing}
+                disabled={isPolishing || stripBusy}
               />
+              {stripReport && (
+                <AiStyleResultBar
+                  uiLanguage={uiLanguage}
+                  changes={stripReport.changes}
+                  uncertainties={stripReport.uncertainties}
+                  onUndo={undoStrip}
+                  canUndo={previousBody !== null}
+                />
+              )}
               <div className="scratch-footer">
                 <div className="scratch-footer-left">
                   <button
                     className={`btn-secondary scratch-dictate ${isRecording ? 'recording' : ''}`}
                     type="button"
                     onClick={dictate}
-                    disabled={isPolishing}
+                    disabled={isPolishing || stripBusy}
                   >
                     <MicIcon size={14} />
                     {isRecording ? t.stop : t.scratchDictate}
@@ -184,13 +248,16 @@ export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage }> = ({ uiLanguag
                 </div>
                 <div className="scratch-footer-right">
                   <span className="scratch-meta">
-                    {isPolishing ? t.polishing : isRecording && liveText ? liveText : t.scratchWords(countWords(active.body))}
+                    {stripBusy ? translations[uiLanguage].callDetail.stripAiBusy : isPolishing ? t.polishing : isRecording && liveText ? liveText : t.scratchWords(countWords(active.body))}
                   </span>
                   <div className="scratch-style-anchor" ref={styleRef}>
                     <button
                       className={`btn-secondary ${styleOpen ? 'active' : ''}`}
                       type="button"
-                      onClick={() => setStyleOpen(open => !open)}
+                      onClick={() => {
+                        setStripOpen(false);
+                        setStyleOpen(open => !open);
+                      }}
                       title={t.styleTitle}
                     >
                       <TypeIcon size={14} />
@@ -231,12 +298,41 @@ export const ScratchpadView: React.FC<{ uiLanguage: UiLanguage }> = ({ uiLanguag
                     className="btn-secondary"
                     type="button"
                     onClick={() => void polish()}
-                    disabled={!active.body.trim() || isPolishing || isRecording}
+                    disabled={!active.body.trim() || isPolishing || isRecording || stripBusy}
                     title={`${t.scratchPolish}: ${toneLabel}, ${cleanupLabel}`}
                   >
                     <WandIcon size={14} />
                     {t.scratchPolish}
                   </button>
+                  <div className="scratch-style-anchor" ref={stripRef}>
+                    <button
+                      className={`btn-secondary ${stripOpen ? 'active' : ''}`}
+                      type="button"
+                      onClick={() => {
+                        setStyleOpen(false);
+                        setStripOpen(open => !open);
+                      }}
+                      disabled={!active.body.trim() || isPolishing || isRecording || stripBusy}
+                      title={t.scratchStrip}
+                    >
+                      <EraserIcon size={14} />
+                      {t.scratchStrip}
+                    </button>
+                    {stripOpen && (
+                      <div className="scratch-style-pop">
+                        <AiStyleMenu
+                          uiLanguage={uiLanguage}
+                          level={stripLevel}
+                          onLevel={setStripLevel}
+                          audience={stripAudience}
+                          onAudience={setStripAudience}
+                          busy={stripBusy}
+                          disabled={!active.body.trim()}
+                          onRun={() => void strip()}
+                        />
+                      </div>
+                    )}
+                  </div>
                   <button className="btn-secondary" type="button" onClick={() => void copyNote()}>
                     <CopyIcon size={14} />
                     {copied ? t.copied : t.copy}

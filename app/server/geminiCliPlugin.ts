@@ -8,6 +8,7 @@ import type { Plugin } from 'vite';
 
 import { DEFAULT_GEMINI_MODEL, GEMINI_CLI_MODELS } from '../src/data/geminiModels';
 import { parseCliEnvelope } from '../src/services/geminiCliEnvelope';
+import { buildGeminiCliArgs, isYoloDisabledError, type GeminiApprovalMode } from '../src/services/geminiCliArgs';
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const FALLBACK_MODELS = GEMINI_CLI_MODELS.map(model => model.id);
@@ -164,9 +165,40 @@ function spawnGemini(
   model: string,
   includeDir?: string
 ): Promise<{ stdout: string; stderr: string }> {
+  const modes: GeminiApprovalMode[] = includeDir ? ['auto_edit', 'plan'] : ['plan', 'auto_edit'];
+  return spawnGeminiWithModes(bin, prompt, model, includeDir, modes);
+}
+
+function spawnGeminiWithModes(
+  bin: string,
+  prompt: string,
+  model: string,
+  includeDir: string | undefined,
+  modes: GeminiApprovalMode[]
+): Promise<{ stdout: string; stderr: string }> {
+  const [mode, ...rest] = modes;
+  if (!mode) {
+    return Promise.reject(new Error('Gemini CLI ohne Ausgabe.'));
+  }
+
+  return spawnGeminiOnce(bin, prompt, model, includeDir, mode).catch(err => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (rest.length && (isYoloDisabledError(message) || /approval|YOLO/i.test(message))) {
+      return spawnGeminiWithModes(bin, prompt, model, includeDir, rest);
+    }
+    throw err;
+  });
+}
+
+function spawnGeminiOnce(
+  bin: string,
+  prompt: string,
+  model: string,
+  includeDir: string | undefined,
+  approvalMode: GeminiApprovalMode
+): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const args = ['-m', model, '-o', 'json', '-p', prompt, '--skip-trust', '--approval-mode', 'yolo'];
-    if (includeDir) args.push('--include-directories', includeDir);
+    const args = buildGeminiCliArgs(model, prompt, { includeDir, approvalMode });
 
     execFile(
       bin,

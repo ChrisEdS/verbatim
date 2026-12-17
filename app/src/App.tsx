@@ -24,6 +24,7 @@ import { DictionaryView } from './components/DictionaryView';
 import { SnippetsView } from './components/SnippetsView';
 import { StyleView } from './components/StyleView';
 import { ScratchpadView } from './components/ScratchpadView';
+import { AiStyleView } from './components/AiStyleView';
 import { DictationBar } from './components/DictationBar';
 import { DictationProvider } from './context/DictationContext';
 import { clearLiveRecording, hydrateLiveRecording, liveHasUnsavedDraft } from './services/liveRecordingSession';
@@ -308,7 +309,9 @@ export const App: React.FC = () => {
       case 'style':
         return <StyleView uiLanguage={uiLanguage} />;
       case 'scratchpad':
-        return <ScratchpadView uiLanguage={uiLanguage} />;
+        return <ScratchpadView uiLanguage={uiLanguage} settings={settings} />;
+      case 'aiStyle':
+        return <AiStyleView uiLanguage={uiLanguage} settings={settings} />;
       case 'settings':
         return (
           <SettingsView

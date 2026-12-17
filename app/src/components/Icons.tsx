@@ -231,6 +231,14 @@ export const TypeIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
   </svg>
 );
 
+export const EraserIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+    <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
+    <path d="M22 21H7"/>
+    <path d="m5 11 9 9"/>
+  </svg>
+);
+
 export const WandIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
     <path d="m15 4 5 5"/>
@@ -312,6 +320,23 @@ export const CollapseIcon: React.FC<IconProps> = ({ size = 18, ...props }) => (
     <polyline points="20 10 14 10 14 4"/>
     <line x1="14" x2="21" y1="10" y2="3"/>
     <line x1="3" x2="10" y1="21" y2="14"/>
+  </svg>
+);
+
+export const ChevronIcon: React.FC<IconProps & { down?: boolean }> = ({ size = 18, down, style, ...props }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    style={{ transform: down ? 'rotate(90deg)' : undefined, ...style }}
+    {...props}
+  >
+    <polyline points="9 18 15 12 9 6"/>
   </svg>
 );
 

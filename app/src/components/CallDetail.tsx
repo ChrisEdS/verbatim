@@ -1,8 +1,11 @@
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { useModalA11y } from '../hooks/useModalA11y';
-import { AppSettings, CallRecord, ActionItem, SummaryData, SummaryFocus } from '../types';
+import { AiStyleLevel, AppSettings, CallRecord, ActionItem, SummaryData, SummaryFocus } from '../types';
 import { UiLanguage, translations } from '../data/translations';
-import { analyzeCallWithGemini, GeminiError, translateCallWithGemini } from '../services/gemini';
+import { analyzeCallWithGemini, GeminiError, shortGeminiError, stripAiStyle, stripAiStyleFromSummary, translateCallWithGemini } from '../services/gemini';
+import { useDictation } from '../context/DictationContext';
+import { AiStyleMenu } from './AiStyleMenu';
+import { AiStyleResultBar } from './AiStyleResultBar';
 import { buildSharedNote, MAILTO_SAFE_LENGTH, mailtoUrl } from '../services/share';
 import { downloadIcs } from '../services/ics';
 import { loadAudioBlob } from '../services/dictationAudio';
@@ -31,7 +34,8 @@ import {
   TrashIcon,
   FileTextIcon,
   RefreshIcon,
-  ExpandIcon
+  ExpandIcon,
+  EraserIcon
 } from './Icons';
 
 type DetailTab = 'thoughts' | 'transcript' | 'summary' | 'todos';
@@ -55,12 +59,24 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   onOpenSettings
 }) => {
   const t = translations[uiLanguage].callDetail;
+  const { style } = useDictation();
   const [activeTab, setActiveTab] = useState<DetailTab>('summary');
   const [editingSection, setEditingSection] = useState<SummarySection | null>(null);
   const [isUpdatingSummary, setIsUpdatingSummary] = useState(false);
   const [focusMenuOpen, setFocusMenuOpen] = useState(false);
   const [focusHint, setFocusHint] = useState('');
   const focusMenuRef = useRef<HTMLDivElement>(null);
+  const [stripMenuOpen, setStripMenuOpen] = useState(false);
+  const [stripLevel, setStripLevel] = useState<AiStyleLevel>(2);
+  const [stripAudience, setStripAudience] = useState('');
+  const [stripBusy, setStripBusy] = useState(false);
+  const [stripReport, setStripReport] = useState<{ changes: string[]; uncertainties: string[] } | null>(null);
+  const [previousSummary, setPreviousSummary] = useState<SummaryData | null>(null);
+  const stripMenuRef = useRef<HTMLDivElement>(null);
+  const [sfStripMenuOpen, setSfStripMenuOpen] = useState(false);
+  const [previousSalesforce, setPreviousSalesforce] = useState<string | null>(null);
+  const [sfStripReport, setSfStripReport] = useState<{ changes: string[]; uncertainties: string[] } | null>(null);
+  const sfStripMenuRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [activeLanguage, setActiveLanguage] = useState<'de' | 'en'>(call.language);
@@ -197,14 +213,25 @@ export const CallDetail: React.FC<CallDetailProps> = ({
   };
 
   useEffect(() => {
-    if (!focusMenuOpen) return;
+    if (!focusMenuOpen && !stripMenuOpen && !sfStripMenuOpen) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (!focusMenuRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (focusMenuOpen && !focusMenuRef.current?.contains(target)) {
         setFocusMenuOpen(false);
+      }
+      if (stripMenuOpen && !stripMenuRef.current?.contains(target)) {
+        setStripMenuOpen(false);
+      }
+      if (sfStripMenuOpen && !sfStripMenuRef.current?.contains(target)) {
+        setSfStripMenuOpen(false);
       }
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFocusMenuOpen(false);
+      if (event.key === 'Escape') {
+        setFocusMenuOpen(false);
+        setStripMenuOpen(false);
+        setSfStripMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKey);
@@ -212,7 +239,7 @@ export const CallDetail: React.FC<CallDetailProps> = ({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [focusMenuOpen]);
+  }, [focusMenuOpen, stripMenuOpen, sfStripMenuOpen]);
 
   const openSummaryFocusMenu = () => {
     if (isUpdatingSummary) return;
@@ -261,6 +288,91 @@ export const CallDetail: React.FC<CallDetailProps> = ({
     } finally {
       setIsUpdatingSummary(false);
     }
+  };
+
+  const hasSummaryText = Boolean(
+    call.summary.executiveSummary.trim() ||
+    call.summary.keyTopics.length ||
+    call.summary.decisions.length ||
+    call.summary.openQuestions.length ||
+    call.summary.nextSteps.length
+  );
+
+  const handleStripSummary = async () => {
+    if (!hasSummaryText) {
+      showNotification(t.stripAiEmpty);
+      return;
+    }
+    setStripMenuOpen(false);
+    setStripBusy(true);
+    try {
+      const result = await stripAiStyleFromSummary({
+        apiKey: settings?.geminiApiKey || '',
+        model: settings?.geminiModel,
+        summary: call.summary,
+        level: stripLevel,
+        tone: style.tone,
+        audience: stripAudience
+      });
+      setPreviousSummary(call.summary);
+      setStripReport({ changes: result.changes, uncertainties: result.uncertainties });
+      onUpdateCall({
+        ...call,
+        summary: result.summary
+      });
+      showNotification(t.stripAiDone);
+    } catch (err) {
+      const message = err instanceof GeminiError
+        ? shortGeminiError(err.message, uiLanguage)
+        : (uiLanguage === 'en' ? 'Could not rewrite this summary with Gemini.' : 'Die Summary konnte mit Gemini nicht überarbeitet werden.');
+      showNotification(message);
+    } finally {
+      setStripBusy(false);
+    }
+  };
+
+  const handleUndoStripSummary = () => {
+    if (!previousSummary) return;
+    onUpdateCall({ ...call, summary: previousSummary });
+    setPreviousSummary(null);
+    setStripReport(null);
+  };
+
+  const handleStripSalesforce = async () => {
+    if (!salesforceDraft.trim()) {
+      showNotification(t.stripAiEmpty);
+      return;
+    }
+    setSfStripMenuOpen(false);
+    setStripBusy(true);
+    try {
+      const result = await stripAiStyle({
+        apiKey: settings?.geminiApiKey || '',
+        model: settings?.geminiModel,
+        text: salesforceDraft,
+        level: stripLevel,
+        tone: style.tone,
+        audience: stripAudience
+      });
+      setPreviousSalesforce(salesforceDraft);
+      setSfStripReport({ changes: result.changes, uncertainties: result.uncertainties });
+      setSalesforceDraft(result.text);
+      showNotification(t.stripAiDone);
+    } catch (err) {
+      const message = err instanceof GeminiError
+        ? shortGeminiError(err.message, uiLanguage)
+        : (uiLanguage === 'en' ? 'Could not rewrite this note with Gemini.' : 'Die Notiz konnte mit Gemini nicht überarbeitet werden.');
+      showNotification(message);
+    } finally {
+      setStripBusy(false);
+    }
+  };
+
+  const handleUndoStripSalesforce = () => {
+    if (previousSalesforce === null) return;
+    setSalesforceDraft(previousSalesforce);
+    setPreviousSalesforce(null);
+    setSfStripReport(null);
   };
 
   const sharedNote = buildSharedNote(call, uiLanguage);
@@ -505,8 +617,46 @@ ${todosStr}`;
               value={salesforceDraft}
               onChange={e => setSalesforceDraft(e.target.value)}
               aria-label={t.salesforceTitle}
+              disabled={stripBusy}
             />
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem' }}>
+            {sfStripReport && (
+              <AiStyleResultBar
+                uiLanguage={uiLanguage}
+                changes={sfStripReport.changes}
+                uncertainties={sfStripReport.uncertainties}
+                onUndo={handleUndoStripSalesforce}
+                canUndo={previousSalesforce !== null}
+              />
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.85rem', flexWrap: 'wrap' }}>
+              <div className="summary-focus-wrap" ref={sfStripMenuRef}>
+                <button
+                  type="button"
+                  className={`btn-secondary ${sfStripMenuOpen ? 'is-open' : ''}`}
+                  onClick={() => setSfStripMenuOpen(open => !open)}
+                  disabled={stripBusy || !salesforceDraft.trim()}
+                  title={stripBusy ? t.stripAiBusy : t.stripAi}
+                  aria-expanded={sfStripMenuOpen}
+                  aria-haspopup="menu"
+                >
+                  <EraserIcon size={14} />
+                  {t.stripAi}
+                </button>
+                {sfStripMenuOpen && (
+                  <div className="summary-focus-menu opens-up">
+                    <AiStyleMenu
+                      uiLanguage={uiLanguage}
+                      level={stripLevel}
+                      onLevel={setStripLevel}
+                      audience={stripAudience}
+                      onAudience={setStripAudience}
+                      busy={stripBusy}
+                      disabled={!salesforceDraft.trim()}
+                      onRun={() => void handleStripSalesforce()}
+                    />
+                  </div>
+                )}
+              </div>
               <button className="btn-secondary" onClick={closeSalesforce}>{t.cancel}</button>
               <button className="btn-secondary" onClick={handleSaveSalesforce}>{t.salesforceSave}</button>
               <button className="btn-primary" onClick={() => void handleCopySalesforce()}>
@@ -847,12 +997,50 @@ ${todosStr}`;
               <button type="button" className="btn-icon" onClick={handleCopySummary} title={t.copySummary}>
                 <CopyIcon size={16} />
               </button>
+              <div className="summary-focus-wrap" ref={stripMenuRef}>
+                <button
+                  type="button"
+                  className={`btn-icon ${stripMenuOpen ? 'is-open' : ''}`}
+                  onClick={() => {
+                    if (stripBusy || isUpdatingSummary) return;
+                    if (!hasSummaryText) {
+                      showNotification(t.stripAiEmpty);
+                      return;
+                    }
+                    setFocusMenuOpen(false);
+                    setStripMenuOpen(open => !open);
+                  }}
+                  disabled={stripBusy || isUpdatingSummary}
+                  title={stripBusy ? t.stripAiBusy : t.stripAi}
+                  aria-expanded={stripMenuOpen}
+                  aria-haspopup="menu"
+                >
+                  <EraserIcon size={16} />
+                </button>
+                {stripMenuOpen && (
+                  <div className="summary-focus-menu">
+                    <AiStyleMenu
+                      uiLanguage={uiLanguage}
+                      level={stripLevel}
+                      onLevel={setStripLevel}
+                      audience={stripAudience}
+                      onAudience={setStripAudience}
+                      busy={stripBusy}
+                      disabled={!hasSummaryText}
+                      onRun={() => void handleStripSummary()}
+                    />
+                  </div>
+                )}
+              </div>
               <div className="summary-focus-wrap" ref={focusMenuRef}>
                 <button
                   type="button"
                   className={`btn-icon ${focusMenuOpen ? 'is-open' : ''}`}
-                  onClick={openSummaryFocusMenu}
-                  disabled={isUpdatingSummary}
+                  onClick={() => {
+                    setStripMenuOpen(false);
+                    openSummaryFocusMenu();
+                  }}
+                  disabled={isUpdatingSummary || stripBusy}
                   title={isUpdatingSummary ? t.updateSummaryBusy : t.updateSummary}
                   aria-expanded={focusMenuOpen}
                   aria-haspopup="menu"
@@ -894,6 +1082,15 @@ ${todosStr}`;
           </div>
 
           <div className="summary-document-body">
+            {stripReport && (
+              <AiStyleResultBar
+                uiLanguage={uiLanguage}
+                changes={stripReport.changes}
+                uncertainties={stripReport.uncertainties}
+                onUndo={handleUndoStripSummary}
+                canUndo={Boolean(previousSummary)}
+              />
+            )}
             {editingSection === 'executive' ? (
               <textarea
                 className="summary-edit-area"

@@ -15,6 +15,7 @@ import {
   MoonIcon,
   TypeIcon,
   WandIcon,
+  EraserIcon,
   XIcon
 } from './Icons';
 
@@ -60,6 +61,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { view: 'snippets', label: t.snippets, icon: <ScissorsIcon size={16} /> },
     { view: 'style', label: t.style, icon: <TypeIcon size={16} /> },
     { view: 'scratchpad', label: t.scratchpad, icon: <WandIcon size={16} /> },
+    { view: 'aiStyle', label: t.aiStyle, icon: <EraserIcon size={16} /> },
     { view: 'settings', label: t.settings, icon: <SettingsIcon size={16} /> }
   ];
 

@@ -2,7 +2,24 @@ import { DEFAULT_GEMINI_MODEL } from '../data/geminiModels';
 import { dictionaryHint, loadDictionary } from './dictation';
 import { hasUsefulModelJson } from './geminiCliEnvelope';
 import { segmentsFromSpokenText } from './transcript';
-import { ActionItem, DictationCleanup, DictationTone, Priority, SummaryData, SummaryFocus, TranscriptSegment } from '../types';
+import {
+  AiStyleLevel,
+  ActionItem,
+  DictationCleanup,
+  DictationTone,
+  Priority,
+  SummaryData,
+  SummaryFocus,
+  TranscriptSegment
+} from '../types';
+import {
+  AiStyleResult,
+  AiStyleSummaryResult,
+  buildAiStylePrompt,
+  buildAiStyleSummaryPrompt,
+  parseAiStyleResult,
+  parseAiStyleSummary
+} from './aiStyle';
 
 const SUMMARY_FOCUS_INSTRUCTIONS: Record<SummaryFocus, string> = {
   balanced:
@@ -33,6 +50,24 @@ export class GeminiError extends Error {
   }
 }
 
+export function shortGeminiError(message: string, language: 'de' | 'en' = 'de'): string {
+  const lines = message.split('\n').map(line => line.trim()).filter(Boolean);
+  if (lines.some(line => /YOLO mode is disabled/i.test(line))) {
+    return language === 'en'
+      ? 'Gemini CLI rejected the request (YOLO mode is disabled).'
+      : 'Gemini CLI hat die Anfrage abgelehnt (YOLO-Modus ist deaktiviert).';
+  }
+  const first = lines[0] || message.trim();
+  if (first.startsWith('Command failed:') && first.length > 180) {
+    const last = lines[lines.length - 1];
+    if (last && last !== first && last.length < 240) return last;
+    return language === 'en'
+      ? 'Gemini CLI could not complete the request.'
+      : 'Gemini CLI konnte die Anfrage nicht abschließen.';
+  }
+  return first.length > 280 ? `${first.slice(0, 260)}…` : first;
+}
+
 export interface GeminiCallResult {
   transcript: TranscriptSegment[];
   summary: SummaryData;
@@ -57,6 +92,8 @@ interface GeminiStructuredOutput {
   openQuestions?: string[];
   nextSteps?: string[];
   text?: string;
+  changes?: string[];
+  uncertainties?: string[];
   actionItems?: Array<{
     task?: string;
     assignee?: string;
@@ -347,6 +384,56 @@ ${JSON.stringify({
   }));
 
   return { summary: mapped.summary, actionItems };
+}
+
+export async function stripAiStyle(opts: {
+  apiKey: string;
+  model?: string;
+  text: string;
+  level: AiStyleLevel;
+  tone?: DictationTone;
+  audience?: string;
+}): Promise<AiStyleResult> {
+  const source = opts.text.trim();
+  if (!source) {
+    return { text: '', changes: [], uncertainties: [] };
+  }
+
+  const json = await generateStructuredJson(
+    opts.apiKey,
+    opts.model,
+    buildAiStylePrompt({
+      text: source,
+      level: opts.level,
+      tone: opts.tone,
+      audience: opts.audience,
+      dictionaryTerms: dictionaryHint(loadDictionary())
+    })
+  );
+  return parseAiStyleResult(json, source);
+}
+
+export async function stripAiStyleFromSummary(opts: {
+  apiKey: string;
+  model?: string;
+  summary: SummaryData;
+  level: AiStyleLevel;
+  tone?: DictationTone;
+  audience?: string;
+}): Promise<AiStyleSummaryResult> {
+  const json = await generateStructuredJson(
+    opts.apiKey,
+    opts.model,
+    buildAiStyleSummaryPrompt({
+      text: opts.summary.executiveSummary,
+      summary: opts.summary,
+      level: opts.level,
+      tone: opts.tone,
+      audience: opts.audience,
+      dictionaryTerms: dictionaryHint(loadDictionary())
+    })
+  );
+  return parseAiStyleSummary(json, opts.summary);
 }
 
 async function generateStructuredJson(
