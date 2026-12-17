@@ -25,7 +25,7 @@ Sample data in the screenshots is fictional demo content shipped with the app.
 
 ![Call detail with AI summary, topics, and decisions](docs/screenshots/call-detail.png)
 
-![Dictation home with consent notice and voice profile](docs/screenshots/dictation.png)
+![Dictation home with greeting, stats, and voice profile](docs/screenshots/dictation.png)
 
 ![New Call modal for upload, live recording, or transcript import](docs/screenshots/new-call.png)
 
