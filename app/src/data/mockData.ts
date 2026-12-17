@@ -140,7 +140,7 @@ RISIKEN / OFFENE FRAGEN:
     isSample: true,
     audioDurationFormatted: '02:25',
     summary: {
-      executiveSummary: 'Acme Corp initiated their enterprise integration for CallSummarizer across 250 active licenses. Key requirements include automated webhook delivery into Notion databases and SSO via Okta. Security audit checklist was delivered with full compliance approval expected by next Monday.',
+      executiveSummary: 'Acme Corp initiated their enterprise integration for Verbatim across 250 active licenses. Key requirements include automated webhook delivery into Notion databases and SSO via Okta. Security audit checklist was delivered with full compliance approval expected by next Monday.',
       technicalSummary: `[SALESFORCE TECH SUMMARY]
 Call: Customer Onboarding: Acme Corp Enterprise (Teams) | Dec 14, 2026
 Participants: David Miller (CSM), Elena Rostova (CTO, Acme), Marcus Vogt (Solutions)
@@ -221,7 +221,7 @@ OPEN ITEMS:
         speaker: 'Marcus Vogt',
         startTime: 86,
         endTime: 145,
-        text: 'Both features are standard in CallSummarizer. I will forward the SAML certificates and the Notion template right after this meeting. We are all set for next week!'
+        text: 'Both features are standard in Verbatim. I will forward the SAML certificates and the Notion template right after this meeting. We are all set for next week!'
       }
     ]
   }

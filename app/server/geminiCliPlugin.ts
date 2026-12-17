@@ -123,7 +123,7 @@ async function runGeminiGenerate(body: GenerateBody): Promise<{ json: unknown; m
     throw new Error('Gemini CLI nicht gefunden. Installiere sie mit `npm install -g @google/gemini-cli` und führe `gemini` einmal aus.');
   }
 
-  const workDir = path.join(os.tmpdir(), 'call-summarizer', `job-${Date.now()}`);
+  const workDir = path.join(os.tmpdir(), 'verbatim', `job-${Date.now()}`);
   mkdirSync(workDir, { recursive: true });
 
   try {

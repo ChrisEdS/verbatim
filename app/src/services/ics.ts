@@ -44,10 +44,10 @@ export function buildIcs(call: CallRecord): string {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//CallSummarizer//EN',
+    'PRODID:-//Verbatim//EN',
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
-    `UID:${call.id}@callsummarizer.local`,
+    `UID:${call.id}@verbatim.local`,
     `DTSTAMP:${icsStamp(new Date())}`,
     `DTSTART:${icsStamp(start)}`,
     `DTEND:${icsStamp(end)}`,

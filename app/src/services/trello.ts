@@ -9,7 +9,7 @@ export function trelloAuthorizeUrl(apiKey: string): string {
     expiration: 'never',
     scope: 'read,write',
     response_type: 'token',
-    name: 'CallSummarizer',
+    name: 'Verbatim',
     key: apiKey
   });
   return `https://trello.com/1/authorize?${params.toString()}`;

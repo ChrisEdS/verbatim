@@ -1,10 +1,10 @@
 /// <reference types="vite/client" />
 
-interface CallSummarizerDesktop {
+interface VerbatimDesktop {
   onNav?: (cb: (view: string) => void) => void;
   onAction?: (cb: (action: string) => void) => void;
 }
 
 interface Window {
-  desktop?: CallSummarizerDesktop;
+  desktop?: VerbatimDesktop;
 }

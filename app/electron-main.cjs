@@ -10,7 +10,7 @@ function createWindow() {
     height: 860,
     minWidth: 900,
     minHeight: 600,
-    title: 'CallSummarizer Desktop – KI Transkription & Action Items',
+    title: 'Verbatim – KI Transkription & Action Items',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 14 },
     backgroundColor: '#090a0f',
@@ -43,20 +43,20 @@ function createApplicationMenu() {
 
   const template = [
     ...(isMac ? [{
-      label: 'CallSummarizer',
+      label: 'Verbatim',
       submenu: [
-        { role: 'about', label: 'Über CallSummarizer Desktop' },
+        { role: 'about', label: 'Über Verbatim' },
         { type: 'separator' },
         { label: 'Einstellungen…', accelerator: 'CmdOrCtrl+,', click: () => mainWindow?.webContents.send('nav:settings') },
         { label: 'Google CLI Authentifizierung…', accelerator: 'CmdOrCtrl+G', click: () => mainWindow?.webContents.send('auth:google-cli') },
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
-        { role: 'hide', label: 'CallSummarizer ausblenden' },
+        { role: 'hide', label: 'Verbatim ausblenden' },
         { role: 'hideOthers', label: 'Andere ausblenden' },
         { role: 'unhide', label: 'Alle einblenden' },
         { type: 'separator' },
-        { role: 'quit', label: 'CallSummarizer beenden' }
+        { role: 'quit', label: 'Verbatim beenden' }
       ]
     }] : []),
     {

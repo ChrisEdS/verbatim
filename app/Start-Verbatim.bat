@@ -1,8 +1,8 @@
 @echo off
-title CallSummarizer Desktop
+title Verbatim
 cd /d "%~dp0"
 echo ===================================================
-echo  Starte CallSummarizer (npm run dev)...
+echo  Starte Verbatim (npm run dev)...
 echo ===================================================
 
 where npm >nul 2>&1
@@ -20,6 +20,6 @@ if not exist node_modules (
 start "" cmd /c "npm run dev"
 timeout /t 3 >nul
 start "" "http://127.0.0.1:3000/"
-echo CallSummarizer sollte unter http://127.0.0.1:3000/ laufen.
+echo Verbatim sollte unter http://127.0.0.1:3000/ laufen.
 echo Dieses Fenster kannst du offen lassen.
 pause

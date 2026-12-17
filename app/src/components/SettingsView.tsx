@@ -308,7 +308,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <details style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
               <summary style={{ fontWeight: 600, color: 'var(--text-primary)', outline: 'none' }}>💻 Wie wird die App nativ gestartet?</summary>
               <ul style={{ margin: '0.3rem 0 0 1.2rem', padding: 0, fontSize: '0.75rem', lineHeight: 1.4 }}>
-                <li><strong>macOS:</strong> <code>app/Start-CallSummarizer.command</code> ausführen.</li>
+                <li><strong>macOS:</strong> <code>app/Start-Verbatim.command</code> ausführen.</li>
                 <li><strong>PWA:</strong> Im Browser auf „App installieren“ klicken.</li>
                 <li><strong>Electron:</strong> <code>npx electron .</code> im Ordner <code>app</code> ausführen.</li>
               </ul>
@@ -317,7 +317,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <details style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
               <summary style={{ fontWeight: 600, color: 'var(--text-primary)', outline: 'none' }}>🐙 GitHub Upload Anleitung</summary>
               <div style={{ padding: '0.4rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', marginTop: '0.3rem' }}>
-                <strong>1. GitHub Desktop:</strong> Add Local Repository &rarr; <code>call-recorder</code> &rarr; Publish.<br/>
+                <strong>1. GitHub Desktop:</strong> Add Local Repository &rarr; <code>verbatim</code> &rarr; Publish.<br/>
                 <strong>2. Terminal:</strong> <code>git add . && git commit -m "Init" && git push origin main</code>
               </div>
             </details>

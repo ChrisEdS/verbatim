@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, 'dist');
 
-console.log('[build] Starting build for CallSummarizer...');
+console.log('[build] Starting build for Verbatim...');
 
 if (!fs.existsSync(distDir)) {
   fs.mkdirSync(distDir, { recursive: true });
@@ -20,7 +20,7 @@ if (fs.existsSync(distIndex)) {
 }
 
 // Ensure execution permissions on macOS launcher scripts
-const macCommandScript = path.join(__dirname, 'Start-CallSummarizer.command');
+const macCommandScript = path.join(__dirname, 'Start-Verbatim.command');
 if (fs.existsSync(macCommandScript)) {
   try {
     fs.chmodSync(macCommandScript, 0o755);
@@ -29,5 +29,5 @@ if (fs.existsSync(macCommandScript)) {
   }
 }
 
-console.log('✓ [build] CallSummarizer production bundle ready in app/dist/');
+console.log('✓ [build] Verbatim production bundle ready in app/dist/');
 process.exit(0);

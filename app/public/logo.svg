@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 40" width="232" height="40" role="img" aria-label="Verbatim">
+  <rect width="40" height="40" rx="10" fill="#171717"/>
+  <path fill="#F5F5F5" transform="translate(4 4)" d="M9 21h3l2-4V11H8v6h3zm10 0h3l2-4V11h-6v6h3z"/>
+  <text x="52" y="27" fill="#171717" font-family="Outfit, Avenir Next, Segoe UI, sans-serif" font-size="26" font-weight="700" letter-spacing="-0.06em">Verbatim</text>
+</svg>

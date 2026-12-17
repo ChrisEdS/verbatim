@@ -29,7 +29,7 @@ describe('buildIcs', () => {
     expect(ics).toContain('BEGIN:VCALENDAR');
     expect(ics).toContain('BEGIN:VEVENT');
     expect(ics).toContain('SUMMARY:Planning\\, Q1');
-    expect(ics).toContain('UID:call-test@callsummarizer.local');
+    expect(ics).toContain('UID:call-test@verbatim.local');
     expect(ics).toContain('END:VCALENDAR');
   });
 });

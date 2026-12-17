@@ -1,12 +1,12 @@
 #!/bin/bash
-# CallSummarizer – macOS Starter (Vite + Gemini CLI bridge)
+# Verbatim – macOS Starter (Vite + Gemini CLI bridge)
 cd "$(dirname "$0")"
 
 PORT=3000
 URL="http://127.0.0.1:${PORT}/"
 
 echo "---------------------------------------------------"
-echo " Starte CallSummarizer (npm run dev)…"
+echo " Starte Verbatim (npm run dev)…"
 echo " Ordner: $(pwd)"
 echo " Gemini CLI Bridge: ${URL}api/gemini"
 echo "---------------------------------------------------"
@@ -53,7 +53,7 @@ else
   open "$URL"
 fi
 
-echo "✓ CallSummarizer läuft auf $URL"
+echo "✓ Verbatim läuft auf $URL"
 echo "  Terminal offen lassen (Ctrl+C beendet den Dev-Server)."
 
 wait $DEV_PID

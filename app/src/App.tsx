@@ -68,15 +68,19 @@ export const App: React.FC = () => {
 
   const [calls, setCalls] = useState<CallRecord[]>(() => {
     const saved = loadJson<CallRecord[] | null>('call_summarizer_calls', null);
+    const samplesById = new Map(initialCalls.map(call => [call.id, call]));
     if (saved?.length) {
-      return saved.map(c =>
-        normalizeCallTodos(
+      return saved.map(c => {
+        const sample = c.isSample ? samplesById.get(c.id) : undefined;
+        const base = sample ?? c;
+        return normalizeCallTodos(
           sanitizeCallForStorage({
-            ...c,
-            participants: normalizeParticipants(c.participants)
+            ...base,
+            isSample: Boolean(sample) || c.isSample,
+            participants: normalizeParticipants(base.participants)
           })
-        )
-      );
+        );
+      });
     }
     return initialCalls.map(c => normalizeCallTodos({ ...c, isSample: true }));
   });

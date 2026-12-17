@@ -1,8 +1,10 @@
-# CallSummarizer
+# Verbatim
+
+![Verbatim](app/public/logo.svg)
 
 Local web app for meeting recordings, Gemini transcription, speaker separation, and action items.
 
-Repo: [github.com/ChrisEdS/call-recorder](https://github.com/ChrisEdS/call-recorder)  
+Repo: [github.com/ChrisEdS/verbatim](https://github.com/ChrisEdS/verbatim)  
 The app lives in `app/` (React 18, TypeScript, Vite).
 
 ## Features
@@ -56,8 +58,8 @@ Without `npm run dev` or `npm run preview`, the Gemini CLI bridge (`/api/gemini`
 
 ### Desktop starter
 
-- **macOS:** `app/Start-CallSummarizer.command` (double-click) starts `npm run dev` and opens the app.
-- **Windows:** `app/Start-CallSummarizer.bat`
+- **macOS:** `app/Start-Verbatim.command` (double-click) starts `npm run dev` and opens the app.
+- **Windows:** `app/Start-Verbatim.bat`
 
 If macOS blocks the script: right-click → Open, or choose “Open Anyway” in Privacy & Security.
 
