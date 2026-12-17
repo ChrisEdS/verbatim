@@ -3,7 +3,7 @@ import { CallRecord, AppSettings, CallParticipant, MeetingTemplate, SummaryFocus
 import { ParticipantEditor } from './ParticipantEditor';
 import { compactParticipants, firstParticipantName, participantLabels } from '../services/participants';
 import { GeminiModelSelect } from './GeminiModelSelect';
-import { UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
+import { CollapseIcon, ExpandIcon, UploadIcon, MicIcon, FileTextIcon, SparklesIcon } from './Icons';
 import { HighlightedText, InNoteSearchBar } from './InNoteSearch';
 import { useInNoteSearch } from '../hooks/useInNoteSearch';
 import { useModalA11y } from '../hooks/useModalA11y';
@@ -16,12 +16,12 @@ import {
   getGeminiCliStatus,
   MAX_INLINE_BYTES
 } from '../services/gemini';
+import { micAccessErrorMessage } from '../services/mediaCapture';
 import { parseTranscriptContent, formatClock } from '../services/transcript';
 import { saveAudioBlob } from '../services/dictationAudio';
 import {
   clearLiveRecording,
   getLiveSnapshot,
-  hydrateLiveRecording,
   persistLiveDraftNow,
   setLiveDeviceLostHandler,
   setLiveFormMeta,
@@ -33,6 +33,8 @@ import {
 
 interface NewCallModalProps {
   isOpen: boolean;
+  openIntent?: 'new' | 'resume';
+  openNonce?: number;
   onClose: () => void;
   onRequestOpen?: () => void;
   onCallCreated: (newCall: CallRecord) => void;
@@ -58,6 +60,8 @@ function templateToFocus(template: MeetingTemplate): SummaryFocus {
 
 export const NewCallModal: React.FC<NewCallModalProps> = ({
   isOpen,
+  openIntent = 'new',
+  openNonce = 0,
   onClose,
   onRequestOpen,
   onCallCreated,
@@ -70,10 +74,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const t = translations[uiLanguage].newCall;
   const tc = translations[uiLanguage].common;
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>(
-    getLiveSnapshot().status === 'idle' ? 'upload' : 'record'
-  );
-  const [title, setTitleState] = useState(() => getLiveSnapshot().title);
+  const [activeTab, setActiveTab] = useState<'upload' | 'record' | 'transcript'>('upload');
+  const [title, setTitleState] = useState('');
   const [participants, setParticipants] = useState<CallParticipant[]>([{ name: '', role: '' }]);
   const [language, setLanguage] = useState<'de' | 'en'>(settings?.defaultLanguage || 'de');
   const [localConsent, setLocalConsent] = useState(false);
@@ -100,8 +102,10 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   const recordedAudioBlob = live.blob;
   const liveTranscript = live.transcript;
   const recordedTranscriptInput = live.transcript;
-  const [privateNotes, setPrivateNotesState] = useState(() => getLiveSnapshot().privateNotes);
+  const [privateNotes, setPrivateNotesState] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
+  const [liveFocus, setLiveFocus] = useState<'both' | 'transcript' | 'thoughts'>('both');
+  const transcriptRef = useRef<HTMLParagraphElement>(null);
 
   const setTitle = (value: string) => {
     setTitleState(value);
@@ -147,13 +151,13 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   });
 
   useEffect(() => {
+    if (liveSearch.open) return;
+    const el = transcriptRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [liveTranscript, liveFocus, liveSearch.open]);
+
+  useEffect(() => {
     const unsub = subscribeLiveRecording(() => setLive(getLiveSnapshot()));
-    void hydrateLiveRecording().then(snap => {
-      setLive(snap);
-      if (snap.title) setTitleState(current => current || snap.title);
-      if (snap.privateNotes) setPrivateNotesState(current => current || snap.privateNotes);
-      if (snap.status !== 'idle') setActiveTab('record');
-    });
     return unsub;
   }, []);
 
@@ -162,10 +166,45 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     return () => setLiveDeviceLostHandler(null);
   }, [tc.micDeviceLost]);
 
+  const fileAudioUrlRef = useRef<string | null>(null);
+  fileAudioUrlRef.current = fileAudioUrl;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
   useEffect(() => {
     if (!isOpen) return;
-    if (live.status !== 'idle') setActiveTab('record');
-  }, [isOpen, live.status]);
+    if (openIntent === 'resume') {
+      const snap = getLiveSnapshot();
+      if (snap.title) setTitleState(snap.title);
+      if (snap.privateNotes) setPrivateNotesState(snap.privateNotes);
+      if (snap.status !== 'idle') setActiveTab('record');
+      return;
+    }
+    const currentSettings = settingsRef.current;
+    if (fileAudioUrlRef.current) {
+      URL.revokeObjectURL(fileAudioUrlRef.current);
+      fileAudioUrlRef.current = null;
+    }
+    setTitleState('');
+    setPrivateNotesState('');
+    setParticipants([{ name: '', role: '' }]);
+    setLanguage(currentSettings?.defaultLanguage || 'de');
+    setTemplate(currentSettings?.meetingTemplate || 'standard');
+    setAutoDeleteAudio(Boolean(currentSettings?.autoDeleteAudio));
+    setUploadedFile(null);
+    setFileAudioUrl(null);
+    setFileDurationSec(0);
+    setPastedTranscript('');
+    setTranscriptSegmentsCount(0);
+    setProcessingError(null);
+    setMicError(null);
+    setProgressStage('');
+    setIsProcessing(false);
+    setActiveTab('upload');
+    setLiveFocus('both');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (transcriptInputRef.current) transcriptInputRef.current.value = '';
+  }, [isOpen, openIntent, openNonce]);
 
   useEffect(() => {
     if (!isRecording) return;
@@ -217,11 +256,14 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
     }
     setMicError(null);
     try {
-      await startLiveSession({ lang: language });
+      await startLiveSession({
+        lang: language,
+        apiKey: settings?.geminiApiKey,
+        model: settings?.geminiModel
+      });
       setActiveTab('record');
     } catch (err) {
-      const message = err instanceof Error ? err.message : tc.micConsentRequired;
-      setMicError(message);
+      setMicError(micAccessErrorMessage(err, uiLanguage));
     }
   };
 
@@ -478,7 +520,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
   return (
     <div className="modal-overlay" onClick={isRecording ? minimizeRecording : onClose}>
       <div
-        className="modal-content"
+        className="modal-content modal-content-wide"
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -601,11 +643,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
             {activeTab === 'record' && (
               <div className="recording-box">
-                {live.restored && live.status === 'ready' && (
-                  <div className="recording-restore-banner" role="status">
-                    {t.restoredRecording}
-                  </div>
-                )}
                 {micError && (
                   <div style={{ color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
                     {micError}
@@ -623,39 +660,67 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                     <div style={{ fontFamily: 'var(--font-mono)', fontSize: '2.2rem', fontWeight: 700, marginBottom: '0.75rem' }}>
                       {formatClock(recordSeconds)}
                     </div>
-                    <div className="live-note-grid">
+                    <div className={`live-note-grid ${liveFocus === 'transcript' ? 'is-transcript' : ''} ${liveFocus === 'thoughts' ? 'is-thoughts' : ''}`}>
                       <div className="live-transcript-pane">
                         <div className="live-pane-header">
                           <strong>{t.liveTranscript}</strong>
-                          <InNoteSearchBar search={liveSearch} placeholder={t.liveSearchPlaceholder} />
+                          <div className="live-pane-tools">
+                            {liveFocus !== 'thoughts' && (
+                              <InNoteSearchBar search={liveSearch} placeholder={t.liveSearchPlaceholder} />
+                            )}
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              title={liveFocus === 'transcript' ? t.showBothPanes : t.expandTranscript}
+                              aria-pressed={liveFocus === 'transcript'}
+                              onClick={() => setLiveFocus(current => current === 'transcript' ? 'both' : 'transcript')}
+                            >
+                              {liveFocus === 'transcript' ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
+                            </button>
+                          </div>
                         </div>
-                        {liveTranscript ? (
-                          <p className="live-transcript-text">
-                            <HighlightedText
-                              text={liveTranscript}
-                              sourceIndex={0}
-                              matches={liveSearch.matches}
-                              activeIndex={liveSearch.activeIndex}
-                            />
-                          </p>
-                        ) : (
-                          <p className="live-transcript-empty">
-                            {uiLanguage === 'en'
-                              ? 'Speak into your microphone. Words appear here as they are heard.'
-                              : 'Sprich jetzt in dein Mikrofon. Deine Worte erscheinen hier in Echtzeit.'}
-                          </p>
+                        {liveFocus !== 'thoughts' && (
+                          liveTranscript ? (
+                            <p className="live-transcript-text" ref={transcriptRef}>
+                              <HighlightedText
+                                text={liveTranscript}
+                                sourceIndex={0}
+                                matches={liveSearch.matches}
+                                activeIndex={liveSearch.activeIndex}
+                              />
+                            </p>
+                          ) : live.speechError ? (
+                            <p className="live-transcript-empty" role="alert">{live.speechError}</p>
+                          ) : (
+                            <p className="live-transcript-empty">
+                              {recordSeconds >= 6 ? t.liveTranscriptPending : t.liveTranscriptEmpty}
+                            </p>
+                          )
                         )}
                       </div>
                       <div className="live-thoughts-pane">
-                        <strong>{t.liveThoughts}</strong>
-                        <textarea
-                          className="live-thoughts-input"
-                          rows={5}
-                          placeholder={t.liveThoughtsPlaceholder}
-                          value={privateNotes}
-                          onChange={e => setPrivateNotes(e.target.value)}
-                          onClick={e => e.stopPropagation()}
-                        />
+                        <div className="live-pane-header">
+                          <strong>{t.liveThoughts}</strong>
+                          <button
+                            type="button"
+                            className="btn-icon"
+                            title={liveFocus === 'thoughts' ? t.showBothPanes : t.expandThoughts}
+                            aria-pressed={liveFocus === 'thoughts'}
+                            onClick={() => setLiveFocus(current => current === 'thoughts' ? 'both' : 'thoughts')}
+                          >
+                            {liveFocus === 'thoughts' ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}
+                          </button>
+                        </div>
+                        {liveFocus !== 'transcript' && (
+                          <textarea
+                            className="live-thoughts-input"
+                            rows={5}
+                            placeholder={t.liveThoughtsPlaceholder}
+                            value={privateNotes}
+                            onChange={e => setPrivateNotes(e.target.value)}
+                            onClick={e => e.stopPropagation()}
+                          />
+                        )}
                       </div>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>

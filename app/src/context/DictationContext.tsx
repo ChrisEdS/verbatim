@@ -28,6 +28,7 @@ import { deleteDictationAudio, saveDictationAudio } from '../services/dictationA
 import { polishDictationWithGemini } from '../services/gemini';
 import {
   createRecorder,
+  micAccessErrorMessage,
   openMicStream,
   startSpeechRecognition,
   stopRecorderWithBlob,
@@ -45,6 +46,7 @@ interface DictationContextValue {
   style: DictationStyleSettings;
   scratchNotes: ScratchNote[];
   isRecording: boolean;
+  isStarting: boolean;
   isPolishing: boolean;
   liveText: string;
   totalWords: number;
@@ -52,8 +54,10 @@ interface DictationContextValue {
   addDictionaryEntry: (word: string, misspelling?: string) => void;
   removeDictionaryEntry: (id: string) => void;
   addSnippet: (trigger: string, expansion: string) => void;
+  updateSnippet: (id: string, trigger: string, expansion: string) => void;
   removeSnippet: (id: string) => void;
   updateStyle: (patch: Partial<DictationStyleSettings>) => void;
+  polishText: (rawText: string) => Promise<string>;
   upsertScratchNote: (note: ScratchNote) => void;
   addScratchNote: () => ScratchNote;
   removeScratchNote: (id: string) => void;
@@ -98,18 +102,23 @@ export const DictationProvider: React.FC<{
   settings: AppSettings;
   uiLanguage: UiLanguage;
   recordingConsent: boolean;
-}> = ({ children, settings, uiLanguage, recordingConsent }) => {
+  onRecordingConsentChange?: (value: boolean) => void;
+}> = ({ children, settings, uiLanguage, recordingConsent, onRecordingConsentChange }) => {
   const [dictations, setDictations] = useState<Dictation[]>(() => loadDictations());
   const [dictionary, setDictionary] = useState<DictionaryEntry[]>(() => loadDictionary());
   const [snippets, setSnippets] = useState<Snippet[]>(() => loadSnippets());
   const [style, setStyle] = useState<DictationStyleSettings>(() => loadDictationStyle());
   const [scratchNotes, setScratchNotes] = useState<ScratchNote[]>(() => loadScratchNotes());
   const [isRecording, setIsRecording] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [isPolishing, setIsPolishing] = useState(false);
   const [liveText, setLiveText] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
 
+  const recordingConsentRef = useRef(recordingConsent);
+  recordingConsentRef.current = recordingConsent;
   const isRecordingRef = useRef(false);
+  const isStartingRef = useRef(false);
   const modeRef = useRef<RecordMode>('history');
   const liveTextRef = useRef('');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -135,31 +144,33 @@ export const DictationProvider: React.FC<{
     try { saveScratchNotes(scratchNotes); } catch (err) { console.error(err); }
   }, [scratchNotes]);
 
-  const persistDictation = useCallback(async (rawText: string, blob: Blob | null) => {
+  const polishText = useCallback(async (rawText: string) => {
     const cleaned = applyLocalCleanup(rawText, {
       dictionary,
       snippets,
       style,
       language: uiLanguage
     });
-    let displayText = cleaned;
-    if (style.cleanup !== 'none' && cleaned) {
-      setIsPolishing(true);
-      try {
-        displayText = await polishDictationWithGemini({
-          apiKey: settings.geminiApiKey || '',
-          model: settings.geminiModel,
-          language: uiLanguage,
-          text: cleaned,
-          tone: style.tone,
-          cleanup: style.cleanup
-        });
-      } catch {
-        displayText = cleaned;
-      } finally {
-        setIsPolishing(false);
-      }
+    if (!cleaned || style.cleanup === 'none') return cleaned;
+    setIsPolishing(true);
+    try {
+      return await polishDictationWithGemini({
+        apiKey: settings.geminiApiKey || '',
+        model: settings.geminiModel,
+        language: uiLanguage,
+        text: cleaned,
+        tone: style.tone,
+        cleanup: style.cleanup
+      });
+    } catch {
+      return cleaned;
+    } finally {
+      setIsPolishing(false);
     }
+  }, [dictionary, snippets, style, uiLanguage, settings.geminiApiKey, settings.geminiModel]);
+
+  const persistDictation = useCallback(async (rawText: string, blob: Blob | null) => {
+    const displayText = await polishText(rawText);
 
     const id = newId('dict');
     const audioKey = blob && blob.size > 0 ? `audio-${id}` : undefined;
@@ -184,7 +195,7 @@ export const DictationProvider: React.FC<{
       insertAtFocusedField(displayText || rawText, insertTargetRef.current);
     }
     insertTargetRef.current = null;
-  }, [dictionary, snippets, style, uiLanguage, settings.geminiApiKey, settings.geminiModel]);
+  }, [polishText]);
 
   const stopRecording = useCallback(() => {
     if (!isRecordingRef.current) return;
@@ -220,15 +231,17 @@ export const DictationProvider: React.FC<{
   }, [persistDictation]);
 
   const startRecording = useCallback(async (mode: RecordMode = 'history') => {
-    if (isRecordingRef.current) return;
+    if (isRecordingRef.current || isStartingRef.current) return;
+    isStartingRef.current = true;
+    setIsStarting(true);
     const tc = translations[uiLanguage].common;
-    if (!recordingConsent) {
-      setMicError(tc.micConsentRequired);
-      return;
-    }
     modeRef.current = mode;
     insertTargetRef.current = document.activeElement;
     setMicError(null);
+    setLiveText('');
+    liveTextRef.current = '';
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
     try {
       const stream = await openMicStream(() => {
         setMicError(tc.micDeviceLost);
@@ -241,7 +254,6 @@ export const DictationProvider: React.FC<{
       });
       mimeRef.current = mimeType;
       mediaRecorderRef.current = recorder;
-
       recognitionRef.current = startSpeechRecognition({
         lang: uiLanguage,
         onResult: cleanText => {
@@ -253,19 +265,22 @@ export const DictationProvider: React.FC<{
 
       isRecordingRef.current = true;
       setIsRecording(true);
-      setLiveText('');
-      liveTextRef.current = '';
+      if (!recordingConsentRef.current) {
+        recordingConsentRef.current = true;
+        onRecordingConsentChange?.(true);
+      }
     } catch (err) {
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+      stopTracks(mediaStreamRef.current);
+      mediaStreamRef.current = null;
       console.error('Microphone error:', err);
-      const message =
-        err instanceof Error
-          ? err.message
-          : uiLanguage === 'en'
-            ? 'Microphone access failed.'
-            : 'Mikrofon-Zugriff fehlgeschlagen.';
-      setMicError(message);
+      setMicError(micAccessErrorMessage(err, uiLanguage));
+    } finally {
+      isStartingRef.current = false;
+      setIsStarting(false);
     }
-  }, [uiLanguage, recordingConsent, stopRecording]);
+  }, [uiLanguage, onRecordingConsentChange, stopRecording]);
 
   useEffect(() => {
     if (!isRecording) return;
@@ -308,7 +323,9 @@ export const DictationProvider: React.FC<{
     };
   }, [startRecording, stopRecording]);
 
-  useEffect(() => () => stopRecording(), [stopRecording]);
+  const stopRecordingRef = useRef(stopRecording);
+  stopRecordingRef.current = stopRecording;
+  useEffect(() => () => stopRecordingRef.current(), []);
 
   const addDictionaryEntry = (word: string, misspelling?: string) => {
     const trimmed = word.trim();
@@ -339,6 +356,18 @@ export const DictationProvider: React.FC<{
       { id: newId('snip'), trigger: t, expansion, createdAt: now, updatedAt: now },
       ...prev
     ]);
+  };
+
+  const updateSnippet = (id: string, trigger: string, expansion: string) => {
+    const nextTrigger = trigger.trim();
+    const nextExpansion = expansion.trim();
+    if (!nextTrigger || !nextExpansion) return;
+    const now = new Date().toISOString();
+    setSnippets(prev => prev.map(item => (
+      item.id === id
+        ? { ...item, trigger: nextTrigger, expansion: nextExpansion, updatedAt: now }
+        : item
+    )));
   };
 
   const removeSnippet = (id: string) => {
@@ -398,6 +427,7 @@ export const DictationProvider: React.FC<{
     style,
     scratchNotes,
     isRecording,
+    isStarting,
     isPolishing,
     liveText,
     totalWords,
@@ -405,8 +435,10 @@ export const DictationProvider: React.FC<{
     addDictionaryEntry,
     removeDictionaryEntry,
     addSnippet,
+    updateSnippet,
     removeSnippet,
     updateStyle,
+    polishText,
     upsertScratchNote,
     addScratchNote,
     removeScratchNote,

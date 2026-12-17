@@ -149,6 +149,31 @@ ${opts.audio ? '\nThe attached media is the meeting recording. Transcribe it wit
   return mapStructuredOutput(json, unspecified);
 }
 
+export async function transcribeLiveChunk(opts: {
+  apiKey: string;
+  model?: string;
+  language: 'de' | 'en';
+  audio: { mimeType: string; base64: string };
+  previousText?: string;
+}): Promise<string> {
+  const outputLanguage = opts.language === 'de' ? 'German' : 'English';
+  const tail = (opts.previousText || '').trim().split(/\s+/).slice(-20).join(' ');
+  const terms = dictionaryHint(loadDictionary());
+  const prompt = `Transcribe this short meeting audio clip.
+Return ONLY JSON: { "text": "string" }
+
+Rules:
+- Write in ${outputLanguage}.
+- Transcribe speech only. No commentary, speaker labels, or timestamps.
+- If the clip is silent, return {"text":""}.
+- Do not repeat the previous transcript. Return only new words from this clip.
+${tail ? `- Previous transcript ended with: "${tail}"` : ''}
+${terms ? `- Prefer these spellings: ${terms}` : ''}`;
+
+  const json = await generateStructuredJson(opts.apiKey, opts.model, prompt, opts.audio);
+  return String((json as GeminiStructuredOutput & { text?: string }).text || '').replace(/\s+/g, ' ').trim();
+}
+
 export async function polishDictationWithGemini(opts: {
   apiKey: string;
   model?: string;

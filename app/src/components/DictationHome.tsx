@@ -16,19 +16,18 @@ import {
 interface DictationHomeProps {
   uiLanguage: UiLanguage;
   userName?: string;
-  recordingConsent?: boolean;
 }
 
 export const DictationHome: React.FC<DictationHomeProps> = ({
   uiLanguage,
-  userName,
-  recordingConsent = false
+  userName
 }) => {
   const t = translations[uiLanguage].dictation;
   const {
     dictations,
     scratchNotes,
     isRecording,
+    isStarting,
     isPolishing,
     liveText,
     totalWords,
@@ -97,10 +96,6 @@ export const DictationHome: React.FC<DictationHomeProps> = ({
           </p>
         )}
 
-        {!recordingConsent && (
-          <p className="hub-consent-hint">{t.consentViaNewCall}</p>
-        )}
-
         <div className="hub-card hub-toolbar">
           <div className="segmented">
             <button className={tab === 'today' ? 'active' : ''} onClick={() => setTab('today')}>
@@ -112,12 +107,11 @@ export const DictationHome: React.FC<DictationHomeProps> = ({
           </div>
           <button
             className={`hub-start ${isRecording ? 'recording' : ''}`}
-            onClick={() => (isRecording ? stopRecording() : startRecording('history'))}
+            onClick={() => (isRecording ? stopRecording() : void startRecording('history'))}
             title={t.holdFn}
-            disabled={!isRecording && !recordingConsent}
           >
             <MicIcon size={14} />
-            {isRecording ? t.stop : t.start}
+            {isRecording ? t.stop : isStarting ? t.starting : t.start}
           </button>
         </div>
 

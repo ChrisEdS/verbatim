@@ -153,13 +153,14 @@ function spawnGemini(bin: string, cwd: string, prompt: string, model: string): P
   return new Promise((resolve, reject) => {
     execFile(
       bin,
-      ['-m', model, '-o', 'json', '-p', prompt, '--include-directories', cwd],
+      ['-m', model, '-o', 'json', '-p', prompt, '--include-directories', cwd, '--skip-trust'],
       {
         cwd,
         env: {
           ...process.env,
           CI: 'true',
           TERM: 'xterm-256color',
+          GEMINI_CLI_TRUST_WORKSPACE: 'true',
           PATH: `${path.dirname(bin)}:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || ''}`
         },
         timeout: 5 * 60 * 1000,

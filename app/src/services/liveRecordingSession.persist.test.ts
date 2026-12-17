@@ -7,7 +7,14 @@ vi.mock('./mediaCapture', () => ({
   stopRecorderWithBlob: vi.fn(),
   stopTracks: vi.fn(),
   pauseRecorder: vi.fn(),
-  resumeRecorder: vi.fn()
+  resumeRecorder: vi.fn(),
+  captureStreamWindow: vi.fn(async () => new Blob()),
+  mergeLiveTranscript: vi.fn((left: string, right: string) => `${left} ${right}`.trim())
+}));
+
+vi.mock('./gemini', () => ({
+  fileToInlinePart: vi.fn(),
+  transcribeLiveChunk: vi.fn()
 }));
 
 vi.mock('./dictationAudio', () => ({
@@ -22,6 +29,7 @@ import {
   clearLiveRecording,
   getLiveSnapshot,
   hydrateLiveRecording,
+  liveHasUnsavedDraft,
   startLiveSession
 } from './liveRecordingSession';
 
@@ -49,6 +57,7 @@ describe('live recording session persistence', () => {
 
     const restored = await hydrateLiveRecording();
     expect(restored.status).toBe('ready');
+    expect(liveHasUnsavedDraft(restored)).toBe(true);
     expect(restored.blob).toBe(blob);
     const urlBefore = restored.objectUrl;
     expect(urlBefore).toBeTruthy();

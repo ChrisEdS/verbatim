@@ -264,6 +264,16 @@ export function dictionaryHint(entries: DictionaryEntry[]): string {
 }
 
 export const STYLE_PREVIEW_SAMPLES: Record<'de' | 'en', string> = {
-  de: 'äh morgen schicke ich dir den link zu callsummarizer und wir sprechen um drei',
-  en: 'um tomorrow i will send you the link to callsummarizer and we will talk at three'
+  de: 'hey, hast du morgen Zeit zum Mittagessen? um zwölf, wenn das für dich passt',
+  en: 'hey, are you free for lunch tomorrow? let\'s do twelve if that works for you'
+};
+
+export const CLEANUP_PREVIEW_SAMPLES: Record<'de' | 'en', string> = {
+  de: 'äh hey, hast du morgen Zeit zum Mittagessen? ähm um zwölf, wenn das für dich passt',
+  en: 'um hey, are you free for lunch tomorrow? uh let\'s do twelve if that works for you'
+};
+
+export const MEDIUM_PREVIEW_SAMPLES: Record<'de' | 'en', string> = {
+  de: 'hey, passt dir morgen Mittagessen um zwölf',
+  en: 'hey, lunch tomorrow at twelve'
 };

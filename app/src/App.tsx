@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { CallRecord, AppSettings, ActionItem, AppView } from './types';
 import { normalizeParticipants } from './services/participants';
 import { applyTodoPatch, normalizeCallTodos } from './services/todos';
@@ -26,6 +26,7 @@ import { StyleView } from './components/StyleView';
 import { ScratchpadView } from './components/ScratchpadView';
 import { DictationBar } from './components/DictationBar';
 import { DictationProvider } from './context/DictationContext';
+import { clearLiveRecording, hydrateLiveRecording, liveHasUnsavedDraft } from './services/liveRecordingSession';
 
 const DEFAULT_SETTINGS: AppSettings = {
   aiProvider: 'gemini-cli',
@@ -129,8 +130,42 @@ export const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [callModalIntent, setCallModalIntent] = useState<'new' | 'resume'>('new');
+  const [callModalNonce, setCallModalNonce] = useState(0);
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const newCallOpenLock = useRef(false);
+
+  const openNewCallModal = async () => {
+    if (newCallOpenLock.current) return;
+    newCallOpenLock.current = true;
+    try {
+      const snap = await hydrateLiveRecording();
+      if (liveHasUnsavedDraft(snap)) {
+        const keep = window.confirm(translations[uiLanguage].newCall.restoreConfirm);
+        if (keep) {
+          setCallModalIntent('resume');
+          setCallModalNonce(n => n + 1);
+          setIsModalOpen(true);
+          return;
+        }
+        await clearLiveRecording();
+      }
+      setCallModalIntent('new');
+      setCallModalNonce(n => n + 1);
+      setIsModalOpen(true);
+    } finally {
+      newCallOpenLock.current = false;
+    }
+  };
+
+  const resumeCallModal = () => {
+    setCallModalIntent('resume');
+    setIsModalOpen(true);
+  };
+
+  const openNewCallModalRef = useRef(openNewCallModal);
+  openNewCallModalRef.current = openNewCallModal;
 
   useEffect(() => {
     const api = window.desktop;
@@ -149,7 +184,7 @@ export const App: React.FC = () => {
       }
     });
     api?.onAction?.(action => {
-      if (action === 'new-call') setIsModalOpen(true);
+      if (action === 'new-call') void openNewCallModalRef.current();
       if (action === 'shortcuts') {
         window.alert(translations[uiLanguage].settings.shortcutsHelp);
       }
@@ -253,7 +288,6 @@ export const App: React.FC = () => {
           <DictationHome
             uiLanguage={uiLanguage}
             userName={userName}
-            recordingConsent={recordingConsent}
           />
         );
       case 'todos':
@@ -304,6 +338,7 @@ export const App: React.FC = () => {
       settings={settings}
       uiLanguage={uiLanguage}
       recordingConsent={recordingConsent}
+      onRecordingConsentChange={grantRecordingConsent}
     >
       <div className="app-layout">
         {storageError && (
@@ -320,7 +355,7 @@ export const App: React.FC = () => {
             setCurrentView(view);
             setSelectedCallId(null);
           }}
-          openNewCallModal={() => setIsModalOpen(true)}
+          openNewCallModal={() => void openNewCallModal()}
           openNewNoteModal={() => setIsNoteModalOpen(true)}
           openTodosCount={openTodosCount}
           uiLanguage={uiLanguage}
@@ -337,8 +372,10 @@ export const App: React.FC = () => {
 
         <NewCallModal
           isOpen={isModalOpen}
+          openIntent={callModalIntent}
+          openNonce={callModalNonce}
           onClose={() => setIsModalOpen(false)}
-          onRequestOpen={() => setIsModalOpen(true)}
+          onRequestOpen={resumeCallModal}
           onCallCreated={handleCallCreated}
           onUpdateSettings={patch => handleSaveSettings({ ...settings, ...patch })}
           settings={settings}
