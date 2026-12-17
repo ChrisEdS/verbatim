@@ -35,6 +35,7 @@ export function removeStored(key: string): void {
 }
 
 export const DASHBOARD_VIEW_KEY = 'call_summarizer_dashboard_view';
+export const STANDALONE_TODOS_KEY = 'call_summarizer_todos';
 
 export const RECORDING_CONSENT_KEY = 'call_summarizer_recording_consent';
 

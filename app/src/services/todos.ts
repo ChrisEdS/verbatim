@@ -1,4 +1,8 @@
-import { ActionItem, CallRecord, ChecklistItem, TodoStatus } from '../types';
+import { unspecifiedDueDate } from './dates';
+import { loadJson, STANDALONE_TODOS_KEY } from './storage';
+import { ActionItem, CallRecord, ChecklistItem, Priority, TodoStatus } from '../types';
+
+export const TODO_INBOX_ID = 'todos-inbox';
 
 export const TODO_STATUSES: TodoStatus[] = ['open', 'in_progress', 'done'];
 
@@ -59,6 +63,73 @@ export function newChecklistItem(text: string): ChecklistItem {
     text: text.trim(),
     completed: false
   };
+}
+
+export function newActionItem(
+  task: string,
+  language: 'de' | 'en',
+  extras?: Partial<Pick<ActionItem, 'assignee' | 'dueDate' | 'priority'>>
+): ActionItem {
+  const unspecified = language === 'de' ? 'Nicht festgelegt' : 'Not specified';
+  return normalizeActionItem({
+    id: 'todo-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    task: task.trim(),
+    assignee: extras?.assignee?.trim() || unspecified,
+    dueDate: extras?.dueDate?.trim() || unspecifiedDueDate(language),
+    priority: extras?.priority || ('Mittel' as Priority),
+    completed: false,
+    status: 'open',
+    description: '',
+    checklist: []
+  });
+}
+
+export function loadStandaloneTodos(inboxItems?: ActionItem[]): ActionItem[] {
+  const saved = loadJson<ActionItem[] | null>(STANDALONE_TODOS_KEY, null);
+  if (saved) return saved.map(normalizeActionItem);
+  return (inboxItems || []).map(normalizeActionItem);
+}
+
+export function toCallActionItem(item: ActionItem): ActionItem {
+  const { sourceCallId: _sourceCallId, ...rest } = item;
+  return rest;
+}
+
+export function applyCallActionItems(todos: ActionItem[], call: CallRecord): ActionItem[] {
+  const incoming = (call.actionItems || []).map(item =>
+    normalizeActionItem({ ...item, sourceCallId: call.id })
+  );
+  const incomingById = new Map(incoming.map(item => [item.id, item]));
+  const seen = new Set<string>();
+  const next: ActionItem[] = [];
+
+  for (const todo of todos) {
+    const fromCall = incomingById.get(todo.id);
+    if (fromCall) {
+      next.push(fromCall);
+      seen.add(fromCall.id);
+      continue;
+    }
+    if (todo.sourceCallId === call.id) continue;
+    next.push(todo);
+  }
+
+  for (const item of incoming) {
+    if (!seen.has(item.id)) next.push(item);
+  }
+  return next;
+}
+
+export function mergeCallsIntoTodos(todos: ActionItem[], calls: CallRecord[]): ActionItem[] {
+  return calls.reduce((acc, call) => applyCallActionItems(acc, call), todos);
+}
+
+export function detachCallFromTodos(todos: ActionItem[], callId: string): ActionItem[] {
+  return todos.map(item => {
+    if (item.sourceCallId !== callId) return item;
+    const { sourceCallId: _sourceCallId, ...rest } = item;
+    return rest;
+  });
 }
 
 export function mergeRegenActionItems(existing: ActionItem[], incoming: ActionItem[]): ActionItem[] {

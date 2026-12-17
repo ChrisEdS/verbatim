@@ -3,16 +3,13 @@ import { ActionItem, TodoStatus, UiLanguage } from '../types';
 import { translations } from '../data/translations';
 import { checklistProgress, todoStatus } from '../services/todos';
 
-export interface BoardTodo extends ActionItem {
-  callId: string;
-  callTitle: string;
-}
+type BoardTodo = ActionItem & { callTitle?: string };
 
 interface TodoBoardProps {
   items: BoardTodo[];
   uiLanguage?: UiLanguage;
   onOpen: (item: BoardTodo) => void;
-  onUpdate: (callId: string, todoId: string, patch: Partial<ActionItem>) => void;
+  onUpdate: (todoId: string, patch: Partial<ActionItem>) => void;
 }
 
 const COLUMNS: TodoStatus[] = ['open', 'in_progress', 'done'];
@@ -35,9 +32,9 @@ export const TodoBoard: React.FC<TodoBoardProps> = ({
     const raw = event.dataTransfer.getData('text/plain');
     if (!raw) return;
     try {
-      const payload = JSON.parse(raw) as { callId: string; id: string };
-      if (!payload.callId || !payload.id) return;
-      onUpdate(payload.callId, payload.id, { status, completed: status === 'done' });
+      const payload = JSON.parse(raw) as { id: string };
+      if (!payload.id) return;
+      onUpdate(payload.id, { status, completed: status === 'done' });
     } catch {
       /* ignore malformed drag data */
     }
@@ -67,20 +64,17 @@ export const TodoBoard: React.FC<TodoBoardProps> = ({
                 const progress = checklistProgress(item);
                 return (
                   <article
-                    key={`${item.callId}-${item.id}`}
+                    key={item.id}
                     className={`todo-tile prio-${item.priority.toLowerCase()}`}
                     draggable
                     onDragStart={event => {
-                      event.dataTransfer.setData(
-                        'text/plain',
-                        JSON.stringify({ callId: item.callId, id: item.id })
-                      );
+                      event.dataTransfer.setData('text/plain', JSON.stringify({ id: item.id }));
                       event.dataTransfer.effectAllowed = 'move';
                     }}
                     onClick={() => onOpen(item)}
                   >
                     <strong>{item.task}</strong>
-                    <span className="todo-tile-call">{item.callTitle}</span>
+                    {item.callTitle && <span className="todo-tile-call">{item.callTitle}</span>}
                     <div className="todo-tile-meta">
                       {item.assignee && <span>{item.assignee}</span>}
                       {item.dueDate && item.dueDate !== 'Nicht festgelegt' && item.dueDate !== 'Not specified' && (

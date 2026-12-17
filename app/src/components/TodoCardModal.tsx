@@ -10,6 +10,7 @@ interface TodoCardModalProps {
   item: ActionItem;
   callTitle?: string;
   uiLanguage?: UiLanguage;
+  autoFocusTitle?: boolean;
   onChange: (patch: Partial<ActionItem>) => void;
   onClose: () => void;
   onDelete: () => void;
@@ -20,6 +21,7 @@ export const TodoCardModal: React.FC<TodoCardModalProps> = ({
   item,
   callTitle,
   uiLanguage = 'de',
+  autoFocusTitle = false,
   onChange,
   onClose,
   onDelete,
@@ -68,6 +70,8 @@ export const TodoCardModal: React.FC<TodoCardModalProps> = ({
           <input
             className="todo-card-title"
             value={item.task}
+            placeholder={t.taskPlaceholder}
+            autoFocus={autoFocusTitle}
             onChange={e => onChange({ task: e.target.value })}
             aria-label={t.colTask}
           />

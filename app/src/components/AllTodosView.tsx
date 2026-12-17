@@ -1,21 +1,24 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ActionItem, CallRecord } from '../types';
-import { ColumnsIcon, ExpandIcon, ListIcon, SearchIcon, TrashIcon } from './Icons';
+import { ColumnsIcon, ExpandIcon, ListIcon, PlusIcon, SearchIcon, TrashIcon } from './Icons';
 import { UiLanguage, translations } from '../data/translations';
 import { DueDatePicker } from './DueDatePicker';
 import { TodoCardModal } from './TodoCardModal';
-import { BoardTodo, TodoBoard } from './TodoBoard';
+import { TodoBoard } from './TodoBoard';
 import { todoStatus } from '../services/todos';
 
+type TodoWithCall = ActionItem & { callTitle?: string };
+
 interface AllTodosViewProps {
+  todos: ActionItem[];
   calls: CallRecord[];
-  onToggleTodo: (callId: string, todoId: string) => void;
+  onToggleTodo: (todoId: string) => void;
   onUpdateTodo: (
-    callId: string,
     todoId: string,
     patch: Partial<ActionItem> | ((item: ActionItem) => Partial<ActionItem>)
   ) => void;
-  onDeleteTodo: (callId: string, todoId: string) => void;
+  onDeleteTodo: (todoId: string) => void;
+  onAddTodo: (task?: string) => ActionItem;
   onSelectCall: (callId: string) => void;
   uiLanguage?: UiLanguage;
 }
@@ -23,10 +26,12 @@ interface AllTodosViewProps {
 type TodoView = 'list' | 'board';
 
 export const AllTodosView: React.FC<AllTodosViewProps> = ({
+  todos,
   calls,
   onToggleTodo,
   onUpdateTodo,
   onDeleteTodo,
+  onAddTodo,
   onSelectCall,
   uiLanguage = 'de'
 }) => {
@@ -37,28 +42,29 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
   const [view, setView] = useState<TodoView>(() =>
     (localStorage.getItem('call_summarizer_todo_view') as TodoView) || 'list'
   );
-  const [openTodo, setOpenTodo] = useState<{ callId: string; todoId: string } | null>(null);
+  const [openTodoId, setOpenTodoId] = useState<string | null>(null);
+  const [creatingId, setCreatingId] = useState<string | null>(null);
+
+  const todosWithCall: TodoWithCall[] = useMemo(() => {
+    const titles = new Map(calls.map(call => [call.id, call.title]));
+    return todos.map(todo => ({
+      ...todo,
+      callTitle: todo.sourceCallId ? titles.get(todo.sourceCallId) : undefined
+    }));
+  }, [todos, calls]);
 
   const setTodoView = (next: TodoView) => {
     setView(next);
     localStorage.setItem('call_summarizer_todo_view', next);
   };
 
-  const allTodos: BoardTodo[] = calls.flatMap(call =>
-    call.actionItems.map(item => ({
-      ...item,
-      callId: call.id,
-      callTitle: call.title
-    }))
-  );
+  const assignees = Array.from(new Set(todosWithCall.map(todo => todo.assignee).filter(Boolean)));
 
-  const assignees = Array.from(new Set(allTodos.map(todo => todo.assignee).filter(Boolean)));
-
-  const filteredTodos = allTodos.filter(todo => {
+  const filteredTodos = todosWithCall.filter(todo => {
     const matchesSearch =
       todo.task.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      todo.callTitle.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      todo.assignee.toLowerCase().includes(searchTerm.toLowerCase());
+      todo.assignee.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (todo.callTitle || '').toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesAssignee = filterAssignee === 'all' || todo.assignee === filterAssignee;
     const status = todoStatus(todo);
@@ -70,20 +76,41 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
     return matchesSearch && matchesAssignee && matchesStatus;
   });
 
-  const totalOpen = allTodos.filter(todo => todoStatus(todo) !== 'done').length;
-  const activeTodo = openTodo
-    ? allTodos.find(todo => todo.callId === openTodo.callId && todo.id === openTodo.todoId)
-    : undefined;
+  const totalOpen = todosWithCall.filter(todo => todoStatus(todo) !== 'done').length;
+  const activeTodo = openTodoId ? todosWithCall.find(todo => todo.id === openTodoId) : undefined;
+
+  const openNewTodo = () => {
+    const created = onAddTodo();
+    setCreatingId(created.id);
+    setOpenTodoId(created.id);
+  };
+
+  const closeTodoModal = () => {
+    if (creatingId && activeTodo && !activeTodo.task.trim()) {
+      onDeleteTodo(creatingId);
+    }
+    setCreatingId(null);
+    setOpenTodoId(null);
+  };
 
   return (
     <div>
-      <div style={{ marginBottom: '1.5rem' }}>
-        <h1 style={{ fontSize: '1.6rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-          {t.title}
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-          {t.subtitle(totalOpen)}
-        </p>
+      <div className="page-header">
+        <div>
+          <div className="page-header-title-row">
+            <h1>{t.title}</h1>
+            <button
+              type="button"
+              className="page-add-btn"
+              onClick={openNewTodo}
+              title={t.addTodo}
+              aria-label={t.addTodo}
+            >
+              <PlusIcon size={16} />
+            </button>
+          </div>
+          <p>{t.subtitle(totalOpen)}</p>
+        </div>
       </div>
 
       <div className="filter-bar">
@@ -141,7 +168,7 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
         <TodoBoard
           items={filteredTodos}
           uiLanguage={uiLanguage}
-          onOpen={item => setOpenTodo({ callId: item.callId, todoId: item.id })}
+          onOpen={item => setOpenTodoId(item.id)}
           onUpdate={onUpdateTodo}
         />
       ) : (
@@ -167,12 +194,12 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
                 </tr>
               ) : (
                 filteredTodos.map(todo => (
-                  <tr key={`${todo.callId}-${todo.id}`} className="todo-row">
+                  <tr key={todo.id} className="todo-row">
                     <td className="col-check">
                       <input
                         type="checkbox"
                         checked={todo.completed}
-                        onChange={() => onToggleTodo(todo.callId, todo.id)}
+                        onChange={() => onToggleTodo(todo.id)}
                       />
                     </td>
                     <td className="col-task">
@@ -181,32 +208,38 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
                         className={`todo-inline-input todo-task ${todo.completed ? 'completed' : ''}`}
                         value={todo.task}
                         title={todo.task}
-                        onChange={e => onUpdateTodo(todo.callId, todo.id, { task: e.target.value })}
-                        onDoubleClick={() => setOpenTodo({ callId: todo.callId, todoId: todo.id })}
+                        onChange={e => onUpdateTodo(todo.id, { task: e.target.value })}
+                        onDoubleClick={() => setOpenTodoId(todo.id)}
                         aria-label={t.colTask}
                       />
                     </td>
                     <td className="col-call">
-                      <button
-                        onClick={() => onSelectCall(todo.callId)}
-                        style={{
-                          color: 'var(--accent)',
-                          fontWeight: 500,
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          padding: 0
-                        }}
-                        title={todo.callTitle}
-                      >
-                        {todo.callTitle}
-                      </button>
+                      {todo.sourceCallId && todo.callTitle ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const callId = todo.sourceCallId;
+                            if (callId) onSelectCall(callId);
+                          }}
+                          style={{
+                            color: 'var(--accent)',
+                            fontWeight: 500,
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            padding: 0
+                          }}
+                          title={todo.callTitle}
+                        >
+                          {todo.callTitle}
+                        </button>
+                      ) : null}
                     </td>
                     <td className="col-person">
                       <input
                         type="text"
                         className="todo-inline-input"
                         value={todo.assignee}
-                        onChange={e => onUpdateTodo(todo.callId, todo.id, { assignee: e.target.value })}
+                        onChange={e => onUpdateTodo(todo.id, { assignee: e.target.value })}
                         aria-label={t.colAssignee}
                       />
                     </td>
@@ -215,7 +248,7 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
                         className="todo-inline-input"
                         value={todo.dueDate}
                         language={uiLanguage}
-                        onChange={dueDate => onUpdateTodo(todo.callId, todo.id, { dueDate })}
+                        onChange={dueDate => onUpdateTodo(todo.id, { dueDate })}
                         aria-label={t.colDueDate}
                       />
                     </td>
@@ -223,7 +256,7 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
                       <select
                         className="todo-inline-input"
                         value={todo.priority}
-                        onChange={e => onUpdateTodo(todo.callId, todo.id, { priority: e.target.value as ActionItem['priority'] })}
+                        onChange={e => onUpdateTodo(todo.id, { priority: e.target.value as ActionItem['priority'] })}
                         aria-label={t.colPriority}
                       >
                         <option value="Hoch">{t.high}</option>
@@ -235,14 +268,14 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
                       <button
                         className="btn-icon"
                         title={t.openTodo}
-                        onClick={() => setOpenTodo({ callId: todo.callId, todoId: todo.id })}
+                        onClick={() => setOpenTodoId(todo.id)}
                       >
                         <ExpandIcon size={14} />
                       </button>
                       <button
                         className="btn-icon"
                         title={t.deleteTodo}
-                        onClick={() => onDeleteTodo(todo.callId, todo.id)}
+                        onClick={() => onDeleteTodo(todo.id)}
                       >
                         <TrashIcon size={14} />
                       </button>
@@ -260,16 +293,22 @@ export const AllTodosView: React.FC<AllTodosViewProps> = ({
           item={activeTodo}
           callTitle={activeTodo.callTitle}
           uiLanguage={uiLanguage}
-          onChange={patch => onUpdateTodo(activeTodo.callId, activeTodo.id, patch)}
-          onClose={() => setOpenTodo(null)}
+          autoFocusTitle={creatingId === activeTodo.id}
+          onChange={patch => onUpdateTodo(activeTodo.id, patch)}
+          onClose={closeTodoModal}
           onDelete={() => {
-            onDeleteTodo(activeTodo.callId, activeTodo.id);
-            setOpenTodo(null);
+            setCreatingId(null);
+            onDeleteTodo(activeTodo.id);
+            setOpenTodoId(null);
           }}
-          onOpenCall={() => {
-            setOpenTodo(null);
-            onSelectCall(activeTodo.callId);
-          }}
+          onOpenCall={
+            activeTodo.sourceCallId
+              ? () => {
+                  const callId = activeTodo.sourceCallId;
+                  if (callId) onSelectCall(callId);
+                }
+              : undefined
+          }
         />
       )}
     </div>

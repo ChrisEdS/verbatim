@@ -6,7 +6,6 @@ export const translations = {
       storageFull: 'Speicher voll – neue Änderungen können nicht dauerhaft gespeichert werden.',
       storageSaveFailed: 'Speichern fehlgeschlagen.',
       dismiss: 'Schließen',
-      sampleBadge: 'Beispiel',
       recordingConsentHint:
         'Aufnahmen nichtöffentlicher Gespräche ohne Einwilligung können nach § 201 StGB strafbar sein.',
       micConsentRequired: 'Bitte zuerst die Einwilligung bestätigen.',
@@ -117,6 +116,7 @@ export const translations = {
     },
     dashboard: {
       recordedCalls: 'Aufgezeichnete Calls',
+      addCall: 'Neuer Call',
       subtitle: 'Meetings, Notizen und Zusammenfassungen.',
       openTodos: 'Offene Action Items',
       savedTime: 'Gesparte Meeting-Zeit',
@@ -148,9 +148,13 @@ export const translations = {
     },
     todos: {
       title: 'Meine offenen To-Dos',
+      addTodo: 'Neue Aufgabe',
+      taskPlaceholder: 'Aufgabe beschreiben…',
+      save: 'Speichern',
+      cancel: 'Abbrechen',
       subtitle: (count: number) =>
-        `Aggregierte Action Items aus allen aufgezeichneten Meetings und Calls (${count} noch offen).`,
-      searchPlaceholder: 'Aufgabe, Meeting oder Person suchen...',
+        `Deine Aufgaben — manuell oder automatisch aus Calls (${count} noch offen).`,
+      searchPlaceholder: 'Aufgabe oder Person suchen...',
       filterOnlyOpen: 'Nur Offene',
       filterOnlyCompleted: 'Nur Erledigte',
       filterAll: 'Alle Aufgaben',
@@ -319,8 +323,6 @@ export const translations = {
       shortcutsHelp: '⌘N neuer Call · ⌘D Dashboard · ⌘T To-Dos · ⌘K Suche · ⌘P drucken',
       saveSettings: 'Einstellungen speichern',
       savedSuccess: '✓ Einstellungen erfolgreich gespeichert!',
-      resetData: 'Beispieldaten wiederherstellen',
-      resetConfirm: 'Möchtest du wirklich alle Calls auf die Beispieldaten zurücksetzen?',
       desktopTitle: 'Verbatim Desktop & lokaler Speicher',
       desktopText: 'Alle Transkripte und Einstellungen werden sicher und lokal in deinem Browser gespeichert.',
     },
@@ -572,7 +574,6 @@ export const translations = {
       storageFull: 'Storage full – changes cannot be saved persistently.',
       storageSaveFailed: 'Failed to save locally.',
       dismiss: 'Dismiss',
-      sampleBadge: 'Sample',
       recordingConsentHint:
         'Recording non-public conversations without consent may be illegal.',
       micConsentRequired: 'Confirm consent before recording.',
@@ -683,6 +684,7 @@ export const translations = {
     },
     dashboard: {
       recordedCalls: 'Recorded Calls',
+      addCall: 'New call',
       subtitle: 'Meetings, notes, and summaries.',
       openTodos: 'Open Action Items',
       savedTime: 'Saved Meeting Time',
@@ -714,9 +716,13 @@ export const translations = {
     },
     todos: {
       title: 'My Open To-Dos',
+      addTodo: 'New to-do',
+      taskPlaceholder: 'Describe the task…',
+      save: 'Save',
+      cancel: 'Cancel',
       subtitle: (count: number) =>
-        `Aggregated action items from all recorded meetings and calls (${count} remaining).`,
-      searchPlaceholder: 'Search task, meeting, or person...',
+        `Your tasks — added yourself or created from calls (${count} remaining).`,
+      searchPlaceholder: 'Search task or person...',
       filterOnlyOpen: 'Open Only',
       filterOnlyCompleted: 'Completed Only',
       filterAll: 'All Tasks',
@@ -885,8 +891,6 @@ export const translations = {
       shortcutsHelp: '⌘N new call · ⌘D dashboard · ⌘T to-dos · ⌘K search · ⌘P print',
       saveSettings: 'Save Settings',
       savedSuccess: '✓ Settings saved successfully!',
-      resetData: 'Restore Sample Data',
-      resetConfirm: 'Are you sure you want to reset all calls to sample data?',
       desktopTitle: 'Verbatim Desktop & Local Storage',
       desktopText: 'All transcripts and settings are stored safely and locally in your browser.',
     },

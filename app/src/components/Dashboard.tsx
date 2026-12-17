@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CallRecord } from '../types';
-import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon, ListIcon, GridIcon, FileTextIcon } from './Icons';
+import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon, ListIcon, GridIcon, FileTextIcon, PlusIcon } from './Icons';
 import { translations, UiLanguage } from '../data/translations';
 import { formatCallDuration } from '../services/calls';
 import { formatParticipant, formatParticipantList } from '../services/participants';
@@ -10,6 +10,7 @@ interface DashboardProps {
   calls: CallRecord[];
   onSelectCall: (callId: string) => void;
   onDeleteCall: (callId: string, e: React.MouseEvent) => void;
+  onNewCall?: () => void;
   uiLanguage?: UiLanguage;
 }
 
@@ -24,10 +25,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   calls,
   onSelectCall,
   onDeleteCall,
+  onNewCall,
   uiLanguage = 'de'
 }) => {
   const t = translations[uiLanguage].dashboard;
-  const tc = translations[uiLanguage].common;
   const [searchTerm, setSearchTerm] = useState('');
   const [languageFilter, setLanguageFilter] = useState<'all' | 'de' | 'en'>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -92,7 +93,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
     <div>
       <div className="page-header page-header-with-search">
         <div>
-          <h1>{t.recordedCalls}</h1>
+          <div className="page-header-title-row">
+            <h1>{t.recordedCalls}</h1>
+            {onNewCall && (
+              <button
+                type="button"
+                className="page-add-btn"
+                onClick={onNewCall}
+                title={t.addCall}
+                aria-label={t.addCall}
+              >
+                <PlusIcon size={16} />
+              </button>
+            )}
+          </div>
           <p>{t.subtitle}</p>
         </div>
         <div className="search-box search-pill">
@@ -238,9 +252,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 >
                   <div className="call-list-title">
                     <span>{call.title}</span>
-                    {call.isSample && (
-                      <span className="badge badge-muted">{tc.sampleBadge}</span>
-                    )}
                   </div>
                   <span className="call-list-datetime">
                     <span className="call-list-meta">{call.date}</span>
@@ -285,11 +296,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <span>
                         {call.date} • {formatCallDuration(call)}
                       </span>
-                      {call.isSample && (
-                        <span className="badge badge-muted" style={{ padding: '0.1rem 0.3rem', fontSize: '0.65rem' }}>
-                          {tc.sampleBadge}
-                        </span>
-                      )}
                       <span className="badge badge-blue" style={{ padding: '0.1rem 0.3rem', fontSize: '0.65rem' }}>
                         {call.language.toUpperCase()}
                       </span>

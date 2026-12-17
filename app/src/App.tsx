@@ -8,15 +8,25 @@ import {
   normalizeAiProvider
 } from './data/aiProviders';
 import { normalizeParticipants } from './services/participants';
-import { applyTodoPatch, normalizeCallTodos } from './services/todos';
+import {
+  applyCallActionItems,
+  applyTodoPatch,
+  detachCallFromTodos,
+  loadStandaloneTodos,
+  mergeCallsIntoTodos,
+  newActionItem,
+  normalizeCallTodos,
+  toCallActionItem,
+  TODO_INBOX_ID
+} from './services/todos';
 import { purgeCallAudio, sanitizeCallForStorage } from './services/calls';
-import { initialCalls } from './data/mockData';
 import { translations, UiLanguage } from './data/translations';
 import {
   loadJson,
   loadRecordingConsent,
   saveJson,
   saveRecordingConsent,
+  STANDALONE_TODOS_KEY,
   StorageQuotaError
 } from './services/storage';
 import { Sidebar } from './components/Sidebar';
@@ -53,6 +63,22 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoDeleteAudio: false
 };
 
+function loadPersistedCalls(): CallRecord[] {
+  const saved = loadJson<CallRecord[] | null>('call_summarizer_calls', null);
+  if (!saved?.length) return [];
+  return saved
+    .filter(call => !call.isSample)
+    .map(call =>
+      normalizeCallTodos(
+        sanitizeCallForStorage({
+          ...call,
+          isSample: undefined,
+          participants: normalizeParticipants(call.participants)
+        })
+      )
+    );
+}
+
 export const App: React.FC = () => {
   const [uiLanguage, setUiLanguage] = useState<UiLanguage>(() => {
     return (localStorage.getItem('call_summarizer_lang') as UiLanguage) || 'de';
@@ -80,27 +106,20 @@ export const App: React.FC = () => {
   const [recordingConsent, setRecordingConsent] = useState(loadRecordingConsent);
 
   const [restoredLive, setRestoredLive] = useState(false);
-  const [calls, setCalls] = useState<CallRecord[]>(() => {
-    const saved = loadJson<CallRecord[] | null>('call_summarizer_calls', null);
-    const samplesById = new Map(initialCalls.map(call => [call.id, call]));
-    if (saved?.length) {
-      return saved.map(c => {
-        const sample = c.isSample ? samplesById.get(c.id) : undefined;
-        const base = sample ?? c;
-        return normalizeCallTodos(
-          sanitizeCallForStorage({
-            ...base,
-            isSample: Boolean(sample) || c.isSample,
-            participants: normalizeParticipants(base.participants)
-          })
-        );
-      });
-    }
-    return initialCalls.map(c => normalizeCallTodos({ ...c, isSample: true }));
+  const [calls, setCalls] = useState<CallRecord[]>(() =>
+    loadPersistedCalls().filter(call => call.id !== TODO_INBOX_ID)
+  );
+  const [todos, setTodos] = useState<ActionItem[]>(() => {
+    const persisted = loadPersistedCalls();
+    const visible = persisted.filter(call => call.id !== TODO_INBOX_ID);
+    const inbox = persisted.find(call => call.id === TODO_INBOX_ID);
+    return mergeCallsIntoTodos(loadStandaloneTodos(inbox?.actionItems), visible);
   });
 
   const callsRef = useRef(calls);
   callsRef.current = calls;
+  const todosRef = useRef(todos);
+  todosRef.current = todos;
 
   const writeCalls = (next: CallRecord[]) => {
     callsRef.current = next;
@@ -132,6 +151,33 @@ export const App: React.FC = () => {
     }
   }, [calls, uiLanguage]);
 
+  const writeTodos = (next: ActionItem[]) => {
+    todosRef.current = next;
+    try {
+      saveJson(STANDALONE_TODOS_KEY, next);
+      setStorageError(null);
+    } catch (err) {
+      const msg =
+        err instanceof StorageQuotaError
+          ? translations[uiLanguage].common.storageFull
+          : translations[uiLanguage].common.storageSaveFailed;
+      setStorageError(msg);
+    }
+  };
+
+  useEffect(() => {
+    try {
+      saveJson(STANDALONE_TODOS_KEY, todos);
+      setStorageError(null);
+    } catch (err) {
+      const msg =
+        err instanceof StorageQuotaError
+          ? translations[uiLanguage].common.storageFull
+          : translations[uiLanguage].common.storageSaveFailed;
+      setStorageError(msg);
+    }
+  }, [todos, uiLanguage]);
+
   useEffect(() => {
     void hydrateLiveRecording().then(snap => {
       if (liveHasUnsavedDraft(snap)) setRestoredLive(true);
@@ -158,16 +204,6 @@ export const App: React.FC = () => {
   const grantRecordingConsent = (value: boolean) => {
     setRecordingConsent(value);
     saveRecordingConsent(value);
-  };
-
-  const handleResetData = () => {
-    const reset = initialCalls.map(c => normalizeCallTodos({ ...c, isSample: true }));
-    setCalls(reset);
-    try {
-      saveJson('call_summarizer_calls', reset.map(sanitizeCallForStorage));
-    } catch {
-      setStorageError(translations[uiLanguage].common.storageFull);
-    }
   };
 
   const [currentView, setCurrentView] = useState<AppView>('home');
@@ -237,16 +273,20 @@ export const App: React.FC = () => {
 
   const selectedCall = calls.find(c => c.id === selectedCallId);
 
-  const openTodosCount = calls.reduce(
-    (acc, c) => acc + c.actionItems.filter(t => !t.completed).length,
-    0
-  );
+  const openTodosCount = todos.filter(item => !item.completed).length;
+
+  const persistTodos = (next: ActionItem[]) => {
+    writeTodos(next);
+    setTodos(next);
+  };
 
   const handleCallCreated = (newCall: CallRecord) => {
-    const next = [normalizeCallTodos(newCall), ...callsRef.current.filter(call => call.id !== newCall.id)];
+    const normalized = normalizeCallTodos(newCall);
+    const next = [normalized, ...callsRef.current.filter(call => call.id !== normalized.id)];
     writeCalls(next);
     setCalls(next);
-    setSelectedCallId(newCall.id);
+    persistTodos(applyCallActionItems(todosRef.current, normalized));
+    setSelectedCallId(normalized.id);
     setCurrentView('dashboard');
   };
 
@@ -257,6 +297,7 @@ export const App: React.FC = () => {
       : [normalized, ...callsRef.current];
     writeCalls(next);
     setCalls(next);
+    persistTodos(applyCallActionItems(todosRef.current, normalized));
   };
 
   const handleDeleteCall = (callId: string, e: React.MouseEvent) => {
@@ -265,6 +306,7 @@ export const App: React.FC = () => {
       const found = calls.find(c => c.id === callId);
       if (found) void purgeCallAudio(found);
       setCalls(calls.filter(c => c.id !== callId));
+      persistTodos(detachCallFromTodos(todosRef.current, callId));
       if (selectedCallId === callId) {
         setSelectedCallId(null);
       }
@@ -272,42 +314,57 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateTodo = (
-    callId: string,
     todoId: string,
     patch: Partial<ActionItem> | ((item: ActionItem) => Partial<ActionItem>)
   ) => {
-    setCalls(prevCalls =>
-      prevCalls.map(c => {
-        if (c.id !== callId) return c;
-        return {
-          ...c,
-          actionItems: c.actionItems.map(item => {
-            if (item.id !== todoId) return item;
-            const next = typeof patch === 'function' ? patch(item) : patch;
-            return applyTodoPatch(item, next);
-          })
-        };
-      })
-    );
+    const current = todosRef.current.find(item => item.id === todoId);
+    if (!current) return;
+    const applied = applyTodoPatch(current, typeof patch === 'function' ? patch(current) : patch);
+    const sourceCall = current.sourceCallId
+      ? callsRef.current.find(call => call.id === current.sourceCallId)
+      : undefined;
+
+    if (sourceCall) {
+      handleUpdateCall({
+        ...sourceCall,
+        actionItems: sourceCall.actionItems.map(item =>
+          item.id === todoId ? toCallActionItem(applied) : item
+        )
+      });
+      return;
+    }
+
+    persistTodos(todosRef.current.map(item => (item.id === todoId ? applied : item)));
   };
 
-  const handleToggleTodo = (callId: string, todoId: string) => {
-    handleUpdateTodo(callId, todoId, item => ({
+  const handleToggleTodo = (todoId: string) => {
+    handleUpdateTodo(todoId, item => ({
       completed: !item.completed,
       status: item.completed ? 'open' : 'done'
     }));
   };
 
-  const handleDeleteTodo = (callId: string, todoId: string) => {
-    setCalls(prevCalls =>
-      prevCalls.map(c => {
-        if (c.id !== callId) return c;
-        return {
-          ...c,
-          actionItems: c.actionItems.filter(item => item.id !== todoId)
-        };
-      })
-    );
+  const handleDeleteTodo = (todoId: string) => {
+    const current = todosRef.current.find(item => item.id === todoId);
+    const sourceCall = current?.sourceCallId
+      ? callsRef.current.find(call => call.id === current.sourceCallId)
+      : undefined;
+
+    if (sourceCall) {
+      handleUpdateCall({
+        ...sourceCall,
+        actionItems: sourceCall.actionItems.filter(item => item.id !== todoId)
+      });
+      return;
+    }
+
+    persistTodos(todosRef.current.filter(item => item.id !== todoId));
+  };
+
+  const handleAddTodo = (task = '') => {
+    const item = newActionItem(task, uiLanguage);
+    persistTodos([...todosRef.current, item]);
+    return item;
   };
 
   const userName = settings.googleCliAuth?.userName || settings.googleCliAuth?.email?.split('@')[0];
@@ -340,11 +397,13 @@ export const App: React.FC = () => {
       case 'todos':
         return (
           <AllTodosView
+            todos={todos}
             calls={calls}
             onToggleTodo={handleToggleTodo}
             onUpdateTodo={handleUpdateTodo}
             onDeleteTodo={handleDeleteTodo}
-            onSelectCall={(id) => setSelectedCallId(id)}
+            onAddTodo={handleAddTodo}
+            onSelectCall={id => setSelectedCallId(id)}
             uiLanguage={uiLanguage}
           />
         );
@@ -365,7 +424,6 @@ export const App: React.FC = () => {
           <SettingsView
             settings={settings}
             onSaveSettings={handleSaveSettings}
-            onResetData={handleResetData}
             uiLanguage={uiLanguage}
             onLanguageChange={(lang) => setUiLanguage(lang)}
             theme={theme}
@@ -378,6 +436,7 @@ export const App: React.FC = () => {
             calls={calls}
             onSelectCall={(id) => setSelectedCallId(id)}
             onDeleteCall={handleDeleteCall}
+            onNewCall={() => void openNewCallModal()}
             uiLanguage={uiLanguage}
           />
         );

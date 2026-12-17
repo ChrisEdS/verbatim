@@ -14,7 +14,6 @@ import {
 interface SettingsViewProps {
   settings: AppSettings;
   onSaveSettings: (settings: AppSettings) => void;
-  onResetData: () => void;
   uiLanguage?: UiLanguage;
   onLanguageChange?: (lang: UiLanguage) => void;
   theme?: 'dark' | 'light';
@@ -24,7 +23,6 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   onSaveSettings,
-  onResetData,
   uiLanguage = 'de',
   onLanguageChange,
   theme = 'dark',
@@ -446,19 +444,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="settings-form-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
-            onClick={() => {
-              if (confirm(t.resetConfirm)) {
-                onResetData();
-              }
-            }}
-          >
-            {t.resetData}
-          </button>
-
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             {savedFeedback && (
               <span style={{ color: 'var(--success)', fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>

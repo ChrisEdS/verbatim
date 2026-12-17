@@ -24,6 +24,8 @@ export interface ActionItem {
   status?: TodoStatus;
   description?: string;
   checklist?: ChecklistItem[];
+  /** Set when the task was created from a call; the to-do still lives independently. */
+  sourceCallId?: string;
 }
 
 export interface TranscriptSegment {

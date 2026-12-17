@@ -1348,8 +1348,8 @@ code {
 
 .todo-card-title {
   width: 100%;
-  font-size: 1.15rem;
-  font-weight: 700;
+  font-size: 0.92rem;
+  font-weight: 600;
   background: transparent;
   border: 1px solid transparent;
   padding: 0.2rem 0.4rem;
@@ -2974,6 +2974,36 @@ select:focus-visible,
   justify-content: space-between;
   gap: 1rem;
   margin-bottom: 1.1rem;
+}
+
+.page-header-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.page-header-title-row h1 {
+  margin: 0;
+}
+
+.page-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.page-add-btn:hover,
+.page-add-btn:focus-visible {
+  filter: brightness(1.08);
 }
 
 .page-header h1 {

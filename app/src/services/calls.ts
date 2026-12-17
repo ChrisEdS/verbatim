@@ -6,6 +6,7 @@ export function sanitizeCallForStorage(call: CallRecord): CallRecord {
   if (next.audioUrl?.startsWith('blob:')) {
     delete next.audioUrl;
   }
+  delete next.isSample;
   return next;
 }
 

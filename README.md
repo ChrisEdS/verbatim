@@ -27,7 +27,7 @@ See [docs/prompt-studio.md](docs/prompt-studio.md) for Writer, Library, Tests, s
 
 ## Screenshots
 
-Sample data in the screenshots is fictional demo content shipped with the app.
+Screenshots show fictional demo content; the app itself starts empty.
 
 ![Dashboard with sample meeting cards, metrics, and search](docs/screenshots/dashboard.png)
 
