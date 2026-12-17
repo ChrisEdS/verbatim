@@ -3643,6 +3643,32 @@ select:focus-visible,
   margin: 0;
 }
 
+.prompt-studio-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 500 !important;
+}
+
+.prompt-studio-version-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.prompt-studio-version-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
 .prompt-studio-shortcuts {
   margin: 0;
   font-size: 0.75rem;

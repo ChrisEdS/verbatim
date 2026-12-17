@@ -1,0 +1,445 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AppSettings,
+  LibraryPrompt,
+  PromptTechnique,
+  PromptVersion,
+  PromptWriterDraft,
+  UiLanguage
+} from '../types';
+import { translations } from '../data/translations';
+import { CopyIcon, PlusIcon, SearchIcon, TrashIcon } from './Icons';
+import { GeminiModelSelect } from './GeminiModelSelect';
+import {
+  createPromptFromWriter,
+  createPromptRecord,
+  diffLines,
+  duplicatePromptRecord,
+  EMPTY_LIBRARY_FILTER,
+  filterPrompts,
+  loadPromptLibrary,
+  loadPromptVersions,
+  PromptLibraryFilter,
+  rollbackPromptRecord,
+  savePromptLibrary,
+  savePromptVersions,
+  setPromptLabel,
+  uniqueValues,
+  updatePromptRecord,
+  versionsForPrompt
+} from '../services/promptLibrary';
+import { isPromptTechnique, PROMPT_TECHNIQUES } from '../services/promptStudio';
+import { PromptVersionDiff } from './PromptVersionDiff';
+
+interface PromptLibraryPanelProps {
+  uiLanguage: UiLanguage;
+  settings: AppSettings;
+  incomingWriterDraft?: PromptWriterDraft | null;
+  onIncomingConsumed?: () => void;
+}
+
+function tagsFromInput(value: string): string[] {
+  return value
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
+}
+
+export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
+  uiLanguage,
+  settings,
+  incomingWriterDraft,
+  onIncomingConsumed
+}) => {
+  const t = translations[uiLanguage].promptStudio;
+  const [prompts, setPrompts] = useState<LibraryPrompt[]>(() => loadPromptLibrary());
+  const [versions, setVersions] = useState<PromptVersion[]>(() => loadPromptVersions());
+  const [filter, setFilter] = useState<PromptLibraryFilter>(EMPTY_LIBRARY_FILTER);
+  const [selectedId, setSelectedId] = useState<string | null>(prompts[0]?.id || null);
+  const [changeNote, setChangeNote] = useState('');
+  const [diffFrom, setDiffFrom] = useState('');
+  const [diffTo, setDiffTo] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const persist = (nextPrompts: LibraryPrompt[], nextVersions: PromptVersion[]) => {
+    setPrompts(nextPrompts);
+    setVersions(nextVersions);
+    try {
+      savePromptLibrary(nextPrompts);
+      savePromptVersions(nextVersions);
+      setError(null);
+    } catch {
+      setError(translations[uiLanguage].common.storageFull);
+    }
+  };
+
+  useEffect(() => {
+    if (!incomingWriterDraft?.result) return;
+    const created = createPromptFromWriter(incomingWriterDraft);
+    const nextPrompts = [created.prompt, ...loadPromptLibrary().filter(item => item.id !== created.prompt.id)];
+    const nextVersions = [created.version, ...loadPromptVersions()];
+    setPrompts(nextPrompts);
+    setVersions(nextVersions);
+    setSelectedId(created.prompt.id);
+    try {
+      savePromptLibrary(nextPrompts);
+      savePromptVersions(nextVersions);
+    } catch {
+      /* quota */
+    }
+    onIncomingConsumed?.();
+  }, [incomingWriterDraft, onIncomingConsumed]);
+
+  const selected = prompts.find(item => item.id === selectedId) || null;
+  const selectedVersions = selected ? versionsForPrompt(versions, selected.id) : [];
+  const visible = filterPrompts(prompts, filter);
+
+  const techniqueLabel = (id: PromptTechnique): string => {
+    if (id === 'zero-shot') return t.techniqueZeroShot;
+    if (id === 'few-shot') return t.techniqueFewShot;
+    if (id === 'chain-of-thought') return t.techniqueCot;
+    if (id === 'self-consistency') return t.techniqueSelfConsistency;
+    if (id === 'prompt-chaining') return t.techniqueChaining;
+    return t.techniqueAuto;
+  };
+
+  const patchSelected = (patch: Partial<LibraryPrompt>) => {
+    if (!selected) return;
+    setPrompts(prompts.map(item => (item.id === selected.id ? { ...item, ...patch } : item)));
+  };
+
+  const saveSelected = () => {
+    if (!selected) return;
+    const stored = prompts.find(item => item.id === selected.id);
+    if (!stored) return;
+    const updated = updatePromptRecord(stored, versions, {
+      title: stored.title,
+      description: stored.description,
+      content: stored.content,
+      variables: stored.variables,
+      tags: stored.tags,
+      category: stored.category,
+      language: stored.language,
+      targetModel: stored.targetModel,
+      technique: stored.technique,
+      licenseNote: stored.licenseNote,
+      favorite: stored.favorite
+    }, changeNote);
+    persist(
+      prompts.map(item => (item.id === updated.prompt.id ? updated.prompt : item)),
+      [updated.version, ...versions]
+    );
+    setChangeNote('');
+  };
+
+  const createNew = () => {
+    const created = createPromptRecord({
+      title: t.newPrompt,
+      content: '',
+      language: uiLanguage,
+      targetModel: settings.geminiModel || '',
+      changeNote: t.newPrompt
+    });
+    persist([created.prompt, ...prompts], [created.version, ...versions]);
+    setSelectedId(created.prompt.id);
+  };
+
+  const duplicateSelected = () => {
+    if (!selected) return;
+    const copy = duplicatePromptRecord(selected);
+    persist([copy.prompt, ...prompts], [copy.version, ...versions]);
+    setSelectedId(copy.prompt.id);
+  };
+
+  const deleteSelected = () => {
+    if (!selected) return;
+    if (!window.confirm(t.deleteConfirm)) return;
+    persist(
+      prompts.filter(item => item.id !== selected.id),
+      versions.filter(item => item.promptId !== selected.id)
+    );
+    setSelectedId(prompts.find(item => item.id !== selected.id)?.id || null);
+  };
+
+  const toggleFavorite = (prompt: LibraryPrompt) => {
+    persist(
+      prompts.map(item => (item.id === prompt.id ? { ...item, favorite: !item.favorite } : item)),
+      versions
+    );
+  };
+
+  const rollbackTo = (versionId: string) => {
+    if (!selected) return;
+    if (!window.confirm(t.rollbackConfirm)) return;
+    const rolled = rollbackPromptRecord(selected, versions, versionId);
+    persist(
+      prompts.map(item => (item.id === rolled.prompt.id ? rolled.prompt : item)),
+      [rolled.version, ...versions]
+    );
+  };
+
+  const markLabel = (label: 'draft' | 'production') => {
+    if (!selected) return;
+    persist(
+      prompts.map(item =>
+        item.id === selected.id ? setPromptLabel(item, label, item.currentVersionId) : item
+      ),
+      versions
+    );
+  };
+
+  const copyContent = async () => {
+    if (!selected?.content) return;
+    try {
+      await navigator.clipboard.writeText(selected.content);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setError(uiLanguage === 'en' ? 'Copy failed.' : 'Kopieren fehlgeschlagen.');
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod) return;
+      if (event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        saveSelected();
+      } else if (event.key.toLowerCase() === 'c' && event.shiftKey) {
+        event.preventDefault();
+        void copyContent();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const fromVersion = selectedVersions.find(item => item.id === diffFrom);
+  const toVersion = selectedVersions.find(item => item.id === diffTo);
+  const diff = fromVersion && toVersion ? diffLines(fromVersion.content, toVersion.content) : [];
+
+  const selectOptions = (key: 'category' | 'tag' | 'technique' | 'targetModel' | 'language') => uniqueValues(prompts, key);
+
+  return (
+    <div className="prompt-studio-library prompt-studio-grid">
+      <div className="section-card">
+        <div className="page-header-actions" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+          <div className="search-box" style={{ flex: 1 }}>
+            <SearchIcon size={14} />
+            <input
+              value={filter.query}
+              onChange={e => setFilter({ ...filter, query: e.target.value })}
+              placeholder={t.searchPlaceholder}
+              aria-label={t.search}
+            />
+          </div>
+          <button type="button" className="btn-primary" onClick={createNew}>
+            <PlusIcon size={14} />
+            {t.newPrompt}
+          </button>
+        </div>
+        <div className="prompt-studio-filters">
+          <select value={filter.category} onChange={e => setFilter({ ...filter, category: e.target.value })} aria-label={t.filterCategory}>
+            <option value="">{t.filterAll}</option>
+            {selectOptions('category').map(value => (
+              <option key={value} value={value}>{value}</option>
+            ))}
+          </select>
+          <select value={filter.tag} onChange={e => setFilter({ ...filter, tag: e.target.value })} aria-label={t.filterTag}>
+            <option value="">{t.filterAll}</option>
+            {selectOptions('tag').map(value => (
+              <option key={value} value={value}>{value}</option>
+            ))}
+          </select>
+          <select value={filter.technique} onChange={e => setFilter({ ...filter, technique: e.target.value })} aria-label={t.filterTechnique}>
+            <option value="">{t.filterAll}</option>
+            {PROMPT_TECHNIQUES.map(value => (
+              <option key={value} value={value}>{techniqueLabel(value)}</option>
+            ))}
+          </select>
+          <select value={filter.language} onChange={e => setFilter({ ...filter, language: e.target.value })} aria-label={t.filterLanguage}>
+            <option value="">{t.filterAll}</option>
+            <option value="de">DE</option>
+            <option value="en">EN</option>
+          </select>
+          <label className="prompt-studio-check">
+            <input
+              type="checkbox"
+              checked={filter.favoritesOnly}
+              onChange={e => setFilter({ ...filter, favoritesOnly: e.target.checked })}
+            />
+            {t.filterFavorites}
+          </label>
+        </div>
+        {visible.length === 0 ? (
+          <p className="dictation-empty" style={{ padding: 0 }}>{t.emptyLibrary}</p>
+        ) : (
+          <div className="prompt-studio-list">
+            {visible.map(prompt => (
+              <button
+                key={prompt.id}
+                type="button"
+                className={`prompt-studio-list-item ${prompt.id === selectedId ? 'active' : ''}`}
+                onClick={() => setSelectedId(prompt.id)}
+              >
+                <strong>{prompt.title || t.untitled}</strong>
+                <span>{prompt.description || prompt.category || prompt.tags.join(', ')}</span>
+                <div className="prompt-studio-meta">
+                  {prompt.favorite ? <span className="prompt-studio-chip">{t.favorite}</span> : null}
+                  {prompt.category ? <span className="prompt-studio-chip">{prompt.category}</span> : null}
+                  <span className="prompt-studio-chip">{techniqueLabel(prompt.technique)}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {selected ? (
+        <div className="section-card stack-form">
+          {error && <p className="prompt-studio-error" role="alert">{error}</p>}
+          <label>
+            {t.fieldTitle}
+            <input value={selected.title} onChange={e => patchSelected({ title: e.target.value })} />
+          </label>
+          <label>
+            {t.fieldDescription}
+            <input value={selected.description} onChange={e => patchSelected({ description: e.target.value })} />
+          </label>
+          <label>
+            {t.fieldContent}
+            <textarea rows={10} value={selected.content} onChange={e => patchSelected({ content: e.target.value })} />
+          </label>
+          <div className="prompt-studio-filters">
+            <label>
+              {t.fieldTags}
+              <input
+                value={selected.tags.join(', ')}
+                onChange={e => patchSelected({ tags: tagsFromInput(e.target.value) })}
+              />
+            </label>
+            <label>
+              {t.fieldCategory}
+              <input value={selected.category} onChange={e => patchSelected({ category: e.target.value })} />
+            </label>
+            <label>
+              {t.fieldLanguage}
+              <select
+                value={selected.language}
+                onChange={e => patchSelected({ language: e.target.value === 'en' ? 'en' : 'de' })}
+              >
+                <option value="de">DE</option>
+                <option value="en">EN</option>
+              </select>
+            </label>
+            <label>
+              {t.technique}
+              <select
+                value={selected.technique}
+                onChange={e =>
+                  patchSelected({ technique: isPromptTechnique(e.target.value) ? e.target.value : 'zero-shot' })
+                }
+              >
+                {PROMPT_TECHNIQUES.map(id => (
+                  <option key={id} value={id}>{techniqueLabel(id)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            {t.targetModel}
+            <GeminiModelSelect
+              value={selected.targetModel || settings.geminiModel}
+              onChange={model => patchSelected({ targetModel: model })}
+              uiLanguage={uiLanguage}
+            />
+          </label>
+          <label>
+            {t.fieldLicense}
+            <input value={selected.licenseNote} onChange={e => patchSelected({ licenseNote: e.target.value })} />
+          </label>
+          <p className="entry-meta">
+            {t.fieldSource}: {selected.source === 'import' ? t.sourceImport : t.sourceOwn}
+          </p>
+          <label>
+            {t.changeNote}
+            <input
+              value={changeNote}
+              onChange={e => setChangeNote(e.target.value)}
+              placeholder={t.changeNotePlaceholder}
+            />
+          </label>
+          <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
+            <button type="button" className="btn-primary" onClick={saveSelected}>{t.save}</button>
+            <button type="button" className="btn-secondary" onClick={() => void copyContent()}>
+              <CopyIcon size={14} />
+              {copied ? t.copied : t.copyPrompt}
+            </button>
+            <button type="button" className="btn-secondary" onClick={duplicateSelected}>{t.duplicate}</button>
+            <button type="button" className="btn-secondary" onClick={() => toggleFavorite(selected)}>
+              {selected.favorite ? t.unfavorite : t.favorite}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => markLabel('draft')}>{t.setDraft}</button>
+            <button type="button" className="btn-secondary" onClick={() => markLabel('production')}>{t.setProduction}</button>
+            <button type="button" className="btn-secondary" onClick={deleteSelected}>
+              <TrashIcon size={14} />
+              {t.delete}
+            </button>
+          </div>
+          <p className="entry-meta">
+            {t.labelDraft}: {selected.labels.draft || '—'} · {t.labelProduction}: {selected.labels.production || '—'}
+          </p>
+
+          <h3 className="section-title">{t.versions}</h3>
+          {selectedVersions.length === 0 ? (
+            <p className="entry-meta">—</p>
+          ) : (
+            <ul className="prompt-studio-version-list">
+              {selectedVersions.map(version => (
+                <li key={version.id}>
+                  <span>
+                    v{version.version} · {version.changeNote || '—'} · {version.createdAt.slice(0, 16).replace('T', ' ')}
+                    {selected.labels.production === version.id ? ` · ${t.labelProduction}` : ''}
+                    {selected.labels.draft === version.id ? ` · ${t.labelDraft}` : ''}
+                  </span>
+                  <button type="button" className="btn-secondary" onClick={() => rollbackTo(version.id)}>
+                    {t.rollback}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h3 className="section-title">{t.diff}</h3>
+          <div className="prompt-studio-filters">
+            <label>
+              {t.diffFrom}
+              <select value={diffFrom} onChange={e => setDiffFrom(e.target.value)}>
+                <option value="">—</option>
+                {selectedVersions.map(version => (
+                  <option key={version.id} value={version.id}>v{version.version}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t.diffTo}
+              <select value={diffTo} onChange={e => setDiffTo(e.target.value)}>
+                <option value="">—</option>
+                {selectedVersions.map(version => (
+                  <option key={version.id} value={version.id}>v{version.version}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <PromptVersionDiff lines={diff} />
+        </div>
+      ) : (
+        <div className="section-card prompt-studio-empty">
+          <p className="dictation-empty" style={{ padding: 0 }}>{t.noSelection}</p>
+        </div>
+      )}
+    </div>
+  );
+};

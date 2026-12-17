@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { AppSettings, PromptStudioTab, UiLanguage } from '../types';
+import { AppSettings, PromptStudioTab, PromptWriterDraft, UiLanguage } from '../types';
 import { translations } from '../data/translations';
 import { PromptStudioIcon } from './Icons';
 import { isPromptStudioTab } from '../services/promptStudio';
 import { PromptWriterPanel } from './PromptWriterPanel';
+import { PromptLibraryPanel } from './PromptLibraryPanel';
 
 interface PromptStudioViewProps {
   uiLanguage: UiLanguage;
@@ -13,6 +14,7 @@ interface PromptStudioViewProps {
 export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, settings }) => {
   const t = translations[uiLanguage].promptStudio;
   const [tab, setTab] = useState<PromptStudioTab>('writer');
+  const [incomingWriter, setIncomingWriter] = useState<PromptWriterDraft | null>(null);
   const isMac = useMemo(
     () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform),
     []
@@ -24,7 +26,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
     { id: 'tests', label: t.tabTests }
   ];
 
-  const emptyText = tab === 'library' ? t.emptyLibrary : t.emptyTests;
+  const emptyText = t.emptyTests;
 
   return (
     <div className="prompt-studio">
@@ -53,7 +55,21 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
       </div>
 
       {tab === 'writer' ? (
-        <PromptWriterPanel uiLanguage={uiLanguage} settings={settings} />
+        <PromptWriterPanel
+          uiLanguage={uiLanguage}
+          settings={settings}
+          onSaveToLibrary={draft => {
+            setIncomingWriter(draft);
+            setTab('library');
+          }}
+        />
+      ) : tab === 'library' ? (
+        <PromptLibraryPanel
+          uiLanguage={uiLanguage}
+          settings={settings}
+          incomingWriterDraft={incomingWriter}
+          onIncomingConsumed={() => setIncomingWriter(null)}
+        />
       ) : (
         <div className="section-card prompt-studio-empty" role="tabpanel">
           <p className="dictation-empty" style={{ padding: 0 }}>
