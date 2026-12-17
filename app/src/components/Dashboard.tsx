@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CallRecord } from '../types';
-import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon, ListIcon, GridIcon } from './Icons';
+import { SearchIcon, ClockIcon, CheckCircleIcon, TrashIcon, ListIcon, GridIcon, FileTextIcon } from './Icons';
 import { translations, UiLanguage } from '../data/translations';
 import { formatCallDuration } from '../services/calls';
 import { formatParticipant, formatParticipantList } from '../services/participants';
@@ -90,44 +90,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div>
-      <div className="page-header">
+      <div className="page-header page-header-with-search">
         <div>
           <h1>{t.recordedCalls}</h1>
-          <p>{uiLanguage === 'en' ? 'Meetings, notes, and summaries.' : 'Meetings, Notizen und Zusammenfassungen.'}</p>
+          <p>{t.subtitle}</p>
         </div>
-      </div>
-      <div className="metrics-grid">
-        <div className="metric-card">
-          <div className="metric-label">
-            <span>{t.metricTotalCalls}</span>
-            <ClockIcon size={16} />
-          </div>
-          <div className="metric-value">{totalCalls}</div>
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-label">
-            <span>{t.metricTotalDuration}</span>
-            <ClockIcon size={16} />
-          </div>
-          <div className="metric-value">
-            {totalMinutes} {t.minutes}
-          </div>
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-label">
-            <span>{t.metricOpenTodos}</span>
-            <CheckCircleIcon size={16} />
-          </div>
-          <div className="metric-value" style={{ color: openTodosCount > 0 ? 'var(--warning)' : 'var(--success)' }}>
-            {openTodosCount} / {totalTodos}
-          </div>
-        </div>
-      </div>
-
-      <div className="filter-bar">
-        <div className="search-box">
+        <div className="search-box search-pill">
           <SearchIcon size={16} />
           <input
             ref={searchRef}
@@ -139,26 +107,87 @@ export const Dashboard: React.FC<DashboardProps> = ({
             aria-label={t.searchPlaceholder}
           />
         </div>
+      </div>
+      <div className="metrics-grid">
+        <div className="metric-card metric-card-featured">
+          <div className="metric-icon">
+            <FileTextIcon size={16} />
+          </div>
+          <div className="metric-label">{t.metricTotalCalls}</div>
+          <div className="metric-value">{totalCalls}</div>
+        </div>
 
-        <div className="filter-group">
-          <select
-            value={languageFilter}
-            onChange={e => setLanguageFilter(e.target.value as 'all' | 'de' | 'en')}
-            aria-label={t.filterAllLanguages}
+        <div className="metric-card">
+          <div className="metric-icon">
+            <ClockIcon size={16} />
+          </div>
+          <div className="metric-label">{t.metricTotalDuration}</div>
+          <div className="metric-value">
+            {totalMinutes} {t.minutes}
+          </div>
+        </div>
+
+        <div className="metric-card">
+          <div className="metric-icon">
+            <CheckCircleIcon size={16} />
+          </div>
+          <div className="metric-label">{t.metricOpenTodos}</div>
+          <div className="metric-value" style={{ color: openTodosCount > 0 ? 'var(--warning)' : 'var(--success)' }}>
+            {openTodosCount} / {totalTodos}
+          </div>
+        </div>
+      </div>
+
+      <div className="filter-bar">
+        <div className="filter-chips">
+          <button
+            type="button"
+            className={`filter-chip ${languageFilter === 'all' ? 'is-active' : ''}`}
+            onClick={() => setLanguageFilter('all')}
+            aria-pressed={languageFilter === 'all'}
           >
-            <option value="all">{t.filterAllLanguages}</option>
-            <option value="de">{t.filterGermanOnly}</option>
-            <option value="en">{t.filterEnglishOnly}</option>
-          </select>
-          <select
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value as StatusFilter)}
-            aria-label={t.filterAllStatus}
+            {t.filterAllLanguages}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${languageFilter === 'de' ? 'is-active' : ''}`}
+            onClick={() => setLanguageFilter('de')}
+            aria-pressed={languageFilter === 'de'}
           >
-            <option value="all">{t.filterAllStatus}</option>
-            <option value="open">{t.filterOpenTodos}</option>
-            <option value="done">{t.filterDoneTodos}</option>
-          </select>
+            {t.filterGermanOnly}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${languageFilter === 'en' ? 'is-active' : ''}`}
+            onClick={() => setLanguageFilter('en')}
+            aria-pressed={languageFilter === 'en'}
+          >
+            {t.filterEnglishOnly}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${statusFilter === 'all' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('all')}
+            aria-pressed={statusFilter === 'all'}
+          >
+            {t.filterAllStatus}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${statusFilter === 'open' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('open')}
+            aria-pressed={statusFilter === 'open'}
+          >
+            {t.filterOpenTodos}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${statusFilter === 'done' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('done')}
+            aria-pressed={statusFilter === 'done'}
+          >
+            {t.filterDoneTodos}
+          </button>
         </div>
 
         <div className="calls-view-toggle" role="group" aria-label={t.viewToggle}>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { CSSProperties, useMemo, useState } from 'react';
 import { UiLanguage } from '../types';
 import { translations } from '../data/translations';
 import { useDictation } from '../context/DictationContext';
@@ -88,7 +88,10 @@ export const DictationHome: React.FC<DictationHomeProps> = ({
   return (
     <div className="hub-page">
       <div className="hub-main">
-        <h1 className="hub-greeting">{greeting}</h1>
+        <div className="hub-header">
+          <h1 className="hub-greeting">{greeting}</h1>
+          <p className="hub-subtitle">{t.greetingHint}</p>
+        </div>
 
         {micError && (
           <p className="hub-mic-error" role="alert">
@@ -189,8 +192,13 @@ export const DictationHome: React.FC<DictationHomeProps> = ({
         <div className="profile-card">
           <h3>{t.voiceProfile}</h3>
           <p>{t.voiceProfileHint}</p>
-          <div className="profile-track">
-            <div className="profile-fill" style={{ width: `${progress}%` }} />
+          <div
+            className="profile-ring"
+            style={{ '--progress': progress } as CSSProperties}
+            role="img"
+            aria-label={`${progress}%`}
+          >
+            <div className="profile-ring-inner">{progress}%</div>
           </div>
           <div className="profile-unlock">{t.unlocksAt(VOICE_PROFILE_GOAL)}</div>
         </div>

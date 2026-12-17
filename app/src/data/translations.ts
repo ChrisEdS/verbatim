@@ -37,8 +37,9 @@ export const translations = {
       closeMenu: 'Menü schließen',
     },
     dictation: {
-      greeting: 'Hey, zurück in den Flow',
-      greetingNamed: (name: string) => `Hey ${name}, zurück in den Flow`,
+      greeting: 'Willkommen zurück',
+      greetingNamed: (name: string) => `Willkommen zurück, ${name}`,
+      greetingHint: 'Hier sind die Zahlen zu deinen Diktaten.',
       today: 'Heute',
       past: 'Vergangenheit',
       start: 'Start',
@@ -113,6 +114,7 @@ export const translations = {
     },
     dashboard: {
       recordedCalls: 'Aufgezeichnete Calls',
+      subtitle: 'Meetings, Notizen und Zusammenfassungen.',
       openTodos: 'Offene Action Items',
       savedTime: 'Gesparte Meeting-Zeit',
       minutes: 'Min',
@@ -366,8 +368,9 @@ export const translations = {
       closeMenu: 'Close menu',
     },
     dictation: {
-      greeting: 'Hey, get back into the flow',
-      greetingNamed: (name: string) => `Hey ${name}, get back into the flow`,
+      greeting: 'Welcome back',
+      greetingNamed: (name: string) => `Welcome back, ${name}`,
+      greetingHint: 'Here are today’s stats from your dictation.',
       today: 'Today',
       past: 'Past',
       start: 'Start',
@@ -442,6 +445,7 @@ export const translations = {
     },
     dashboard: {
       recordedCalls: 'Recorded Calls',
+      subtitle: 'Meetings, notes, and summaries.',
       openTodos: 'Open Action Items',
       savedTime: 'Saved Meeting Time',
       minutes: 'min',
