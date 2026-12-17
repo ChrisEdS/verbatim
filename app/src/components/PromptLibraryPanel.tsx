@@ -18,10 +18,12 @@ import {
   EMPTY_LIBRARY_FILTER,
   filterPrompts,
   loadPromptLibrary,
+  loadPromptTests,
   loadPromptVersions,
   PromptLibraryFilter,
   rollbackPromptRecord,
   savePromptLibrary,
+  savePromptTests,
   savePromptVersions,
   setPromptLabel,
   uniqueValues,
@@ -29,6 +31,8 @@ import {
   versionsForPrompt
 } from '../services/promptLibrary';
 import { isPromptTechnique, PROMPT_TECHNIQUES } from '../services/promptStudio';
+import { createTestCase } from '../services/promptPlayground';
+import { PromptPlayground } from './PromptPlayground';
 import { PromptVersionDiff } from './PromptVersionDiff';
 
 interface PromptLibraryPanelProps {
@@ -434,6 +438,24 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
             </label>
           </div>
           <PromptVersionDiff lines={diff} />
+          <PromptPlayground
+            uiLanguage={uiLanguage}
+            settings={settings}
+            prompt={selected}
+            onSaveAsTest={(inputs, output) => {
+              const created = createTestCase({
+                promptId: selected.id,
+                name: selected.title || t.newTestCase,
+                inputs,
+                expected: output
+              });
+              try {
+                savePromptTests([created, ...loadPromptTests()]);
+              } catch {
+                setError(translations[uiLanguage].common.storageFull);
+              }
+            }}
+          />
         </div>
       ) : (
         <div className="section-card prompt-studio-empty">

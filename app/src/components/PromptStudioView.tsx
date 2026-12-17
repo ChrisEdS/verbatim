@@ -5,6 +5,7 @@ import { PromptStudioIcon } from './Icons';
 import { isPromptStudioTab } from '../services/promptStudio';
 import { PromptWriterPanel } from './PromptWriterPanel';
 import { PromptLibraryPanel } from './PromptLibraryPanel';
+import { PromptTestsPanel } from './PromptTestsPanel';
 
 interface PromptStudioViewProps {
   uiLanguage: UiLanguage;
@@ -25,8 +26,6 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
     { id: 'library', label: t.tabLibrary },
     { id: 'tests', label: t.tabTests }
   ];
-
-  const emptyText = t.emptyTests;
 
   return (
     <div className="prompt-studio">
@@ -71,11 +70,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
           onIncomingConsumed={() => setIncomingWriter(null)}
         />
       ) : (
-        <div className="section-card prompt-studio-empty" role="tabpanel">
-          <p className="dictation-empty" style={{ padding: 0 }}>
-            {emptyText}
-          </p>
-        </div>
+        <PromptTestsPanel uiLanguage={uiLanguage} settings={settings} />
       )}
     </div>
   );

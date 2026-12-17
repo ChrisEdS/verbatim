@@ -1,0 +1,143 @@
+import React, { useEffect, useState } from 'react';
+import { AppSettings, LibraryPrompt, UiLanguage } from '../types';
+import { translations } from '../data/translations';
+import { GeminiModelSelect } from './GeminiModelSelect';
+import { GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
+import { inputsForPrompt, runPlayground } from '../services/promptPlayground';
+
+interface PromptPlaygroundProps {
+  uiLanguage: UiLanguage;
+  settings: AppSettings;
+  prompt: LibraryPrompt | null;
+  initialInputs?: Record<string, string>;
+  onSaveAsTest?: (inputs: Record<string, string>, output: string) => void;
+}
+
+export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
+  uiLanguage,
+  settings,
+  prompt,
+  initialInputs,
+  onSaveAsTest
+}) => {
+  const t = translations[uiLanguage].promptStudio;
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [model, setModel] = useState(settings.geminiModel || '');
+  const [output, setOutput] = useState('');
+  const [usage, setUsage] = useState<TokenUsage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!prompt) {
+      setInputs({});
+      setOutput('');
+      return;
+    }
+    setInputs(inputsForPrompt(prompt, initialInputs));
+    setOutput('');
+    setUsage(null);
+    setModel(prompt.targetModel || settings.geminiModel || '');
+  }, [prompt?.id]);
+
+  const run = async () => {
+    if (!prompt || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await runPlayground({
+        template: prompt.content,
+        inputs,
+        apiKey: settings.geminiApiKey,
+        model: model || settings.geminiModel
+      });
+      setOutput(result.text);
+      setUsage(result.usage);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : String(err);
+      if (code === 'tokenLimitReached') setError(t.tokenLimitReached);
+      else {
+        setError(
+          shortGeminiError(err instanceof GeminiError || err instanceof Error ? err.message : String(err), uiLanguage)
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key === 'Enter') {
+        event.preventDefault();
+        void run();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  if (!prompt) {
+    return (
+      <div className="section-card prompt-studio-empty">
+        <p className="dictation-empty" style={{ padding: 0 }}>{t.emptyPlayground}</p>
+      </div>
+    );
+  }
+
+  const names = Object.keys(inputs);
+
+  return (
+    <div className="section-card stack-form">
+      <h3 className="section-title">{t.playground}</h3>
+      <label>
+        {t.targetModel}
+        <GeminiModelSelect value={model || settings.geminiModel} onChange={setModel} uiLanguage={uiLanguage} />
+      </label>
+      <h4 className="section-title">{t.variableFill}</h4>
+      {names.length === 0 ? (
+        <p className="entry-meta">—</p>
+      ) : (
+        names.map(name => (
+          <label key={name}>
+            {`{{${name}}}`}
+            <textarea
+              rows={2}
+              value={inputs[name]}
+              onChange={e => setInputs({ ...inputs, [name]: e.target.value })}
+            />
+          </label>
+        ))
+      )}
+      {error && <p className="prompt-studio-error" role="alert">{error}</p>}
+      <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
+        <button type="button" className="btn-primary" onClick={() => void run()} disabled={busy}>
+          {busy ? t.running : t.run}
+        </button>
+        {onSaveAsTest && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => onSaveAsTest(inputs, output)}
+            disabled={!output.trim()}
+          >
+            {t.saveAsTest}
+          </button>
+        )}
+      </div>
+      {usage && (
+        <p className="entry-meta">
+          {t.tokenUsage}: {usage.totalTokens}
+          {usage.estimated ? ` (${t.tokenEstimated})` : ''}
+        </p>
+      )}
+      <h4 className="section-title">{t.resultOutput}</h4>
+      {output ? (
+        <pre className="prompt-studio-result">{output}</pre>
+      ) : (
+        <p className="entry-meta">{t.emptyPlayground}</p>
+      )}
+    </div>
+  );
+};
