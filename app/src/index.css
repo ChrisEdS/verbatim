@@ -3619,6 +3619,30 @@ select:focus-visible,
   border-radius: 6px;
 }
 
+.prompt-studio-mode {
+  display: flex;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 0.35rem;
+}
+
+.prompt-studio-writer label,
+.prompt-studio-library label,
+.prompt-studio-tests label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.prompt-studio-error {
+  color: #b91c1c;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
 .prompt-studio-shortcuts {
   margin: 0;
   font-size: 0.75rem;

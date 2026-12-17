@@ -3,13 +3,14 @@ import { AppSettings, PromptStudioTab, UiLanguage } from '../types';
 import { translations } from '../data/translations';
 import { PromptStudioIcon } from './Icons';
 import { isPromptStudioTab } from '../services/promptStudio';
+import { PromptWriterPanel } from './PromptWriterPanel';
 
 interface PromptStudioViewProps {
   uiLanguage: UiLanguage;
   settings: AppSettings;
 }
 
-export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage }) => {
+export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, settings }) => {
   const t = translations[uiLanguage].promptStudio;
   const [tab, setTab] = useState<PromptStudioTab>('writer');
   const isMac = useMemo(
@@ -23,8 +24,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage }
     { id: 'tests', label: t.tabTests }
   ];
 
-  const emptyText =
-    tab === 'writer' ? t.emptyWriter : tab === 'library' ? t.emptyLibrary : t.emptyTests;
+  const emptyText = tab === 'library' ? t.emptyLibrary : t.emptyTests;
 
   return (
     <div className="prompt-studio">
@@ -52,11 +52,15 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage }
         ))}
       </div>
 
-      <div className="section-card prompt-studio-empty" role="tabpanel">
-        <p className="dictation-empty" style={{ padding: 0 }}>
-          {emptyText}
-        </p>
-      </div>
+      {tab === 'writer' ? (
+        <PromptWriterPanel uiLanguage={uiLanguage} settings={settings} />
+      ) : (
+        <div className="section-card prompt-studio-empty" role="tabpanel">
+          <p className="dictation-empty" style={{ padding: 0 }}>
+            {emptyText}
+          </p>
+        </div>
+      )}
     </div>
   );
 };

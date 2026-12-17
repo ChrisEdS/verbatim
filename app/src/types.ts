@@ -169,6 +169,14 @@ export interface PromptStudioSettings {
   tokenLimitPerRun: number;
 }
 
+export interface PromptWriterResult {
+  prompt: string;
+  techniques: Array<{ id: PromptTechnique; reason: string }>;
+  variables: PromptVariable[];
+  assumptions: string[];
+  weaknesses: string[];
+}
+
 export interface PromptWriterDraft {
   mode: PromptWriterMode;
   task: string;
@@ -178,6 +186,7 @@ export interface PromptWriterDraft {
   examples: string;
   technique: PromptTechnique;
   existingPrompt: string;
+  result: PromptWriterResult | null;
 }
 
 export type AiStyleLevel = 1 | 2 | 3;

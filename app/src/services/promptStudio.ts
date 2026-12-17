@@ -2,7 +2,9 @@ import {
   PromptStudioSettings,
   PromptStudioTab,
   PromptTechnique,
-  PromptWriterDraft
+  PromptVariable,
+  PromptWriterDraft,
+  PromptWriterResult
 } from '../types';
 import { loadJson, saveJson } from './storage';
 
@@ -38,7 +40,8 @@ export const DEFAULT_WRITER_DRAFT: PromptWriterDraft = {
   outputFormat: '',
   examples: '',
   technique: 'auto',
-  existingPrompt: ''
+  existingPrompt: '',
+  result: null
 };
 
 export const PROMPT_STUDIO_TABS: PromptStudioTab[] = ['writer', 'library', 'tests'];
@@ -81,7 +84,33 @@ export function loadWriterDraft(): PromptWriterDraft {
     outputFormat: typeof saved.outputFormat === 'string' ? saved.outputFormat : '',
     examples: typeof saved.examples === 'string' ? saved.examples : '',
     technique: isPromptTechnique(saved.technique) ? saved.technique : 'auto',
-    existingPrompt: typeof saved.existingPrompt === 'string' ? saved.existingPrompt : ''
+    existingPrompt: typeof saved.existingPrompt === 'string' ? saved.existingPrompt : '',
+    result: parseWriterResultSnapshot(saved.result)
+  };
+}
+
+function parseWriterResultSnapshot(value: unknown): PromptWriterResult | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Partial<PromptWriterResult>;
+  if (typeof record.prompt !== 'string' || !record.prompt.trim()) return null;
+  return {
+    prompt: record.prompt,
+    techniques: Array.isArray(record.techniques)
+      ? record.techniques
+          .filter(item => item && typeof item === 'object' && isPromptTechnique(item.id) && typeof item.reason === 'string')
+          .map(item => ({ id: item.id, reason: item.reason }))
+      : [],
+    variables: Array.isArray(record.variables)
+      ? record.variables
+          .filter((item): item is PromptVariable => Boolean(item && typeof item === 'object' && typeof item.name === 'string'))
+          .map(item => ({ name: item.name, description: item.description }))
+      : [],
+    assumptions: Array.isArray(record.assumptions)
+      ? record.assumptions.map(item => String(item).trim()).filter(Boolean)
+      : [],
+    weaknesses: Array.isArray(record.weaknesses)
+      ? record.weaknesses.map(item => String(item).trim()).filter(Boolean)
+      : []
   };
 }
 
