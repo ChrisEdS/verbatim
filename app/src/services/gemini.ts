@@ -1,5 +1,7 @@
 import { DEFAULT_GEMINI_MODEL } from '../data/geminiModels';
 import { dictionaryHint, loadDictionary } from './dictation';
+import { hasUsefulModelJson } from './geminiCliEnvelope';
+import { segmentsFromSpokenText } from './transcript';
 import { ActionItem, DictationCleanup, DictationTone, Priority, SummaryData, SummaryFocus, TranscriptSegment } from '../types';
 
 const SUMMARY_FOCUS_INSTRUCTIONS: Record<SummaryFocus, string> = {
@@ -39,18 +41,22 @@ export interface GeminiCallResult {
 
 interface GeminiStructuredOutput {
   speakers?: string[];
-  transcript?: Array<{
-    speaker?: string;
-    startTime?: number;
-    endTime?: number;
-    text?: string;
-  }>;
+  transcript?:
+    | string
+    | Array<{
+        speaker?: string;
+        startTime?: number;
+        endTime?: number;
+        text?: string;
+      }>;
   executiveSummary?: string;
+  summary?: string | { executiveSummary?: string };
   technicalSummary?: string;
   keyTopics?: string[];
   decisions?: string[];
   openQuestions?: string[];
   nextSteps?: string[];
+  text?: string;
   actionItems?: Array<{
     task?: string;
     assignee?: string;
@@ -83,7 +89,7 @@ export async function fileToInlinePart(file: Blob, mimeHint?: string): Promise<{
   return { mimeType, base64 };
 }
 
-export async function analyzeCallWithGemini(opts: {
+type AnalyzeOpts = {
   apiKey: string;
   model?: string;
   language: 'de' | 'en';
@@ -96,19 +102,80 @@ export async function analyzeCallWithGemini(opts: {
   skipTranscript?: boolean;
   focus?: SummaryFocus;
   focusHint?: string;
-}): Promise<GeminiCallResult> {
+};
+
+export async function analyzeCallWithGemini(opts: AnalyzeOpts): Promise<GeminiCallResult> {
   if (!opts.audio && !opts.transcriptText?.trim()) {
     throw new GeminiError('Es fehlt Audio oder Transkript-Text für die Analyse.');
   }
 
   const unspecified = opts.language === 'de' ? 'Nicht festgelegt' : 'Not specified';
+  const speaker = opts.participants[0] || (opts.language === 'de' ? 'Sprecher 1' : 'Speaker 1');
+  let lastError = '';
+  let mapped = emptyCallResult();
+
+  try {
+    const json = await generateStructuredJson(
+      opts.apiKey,
+      opts.model,
+      buildAnalyzePrompt(opts, unspecified, Boolean(opts.audio)),
+      opts.audio
+    );
+    mapped = mapStructuredOutput(json, unspecified);
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
+  }
+
+  if (!mapped.transcript.length && opts.transcriptText?.trim() && !opts.skipTranscript) {
+    mapped = {
+      ...mapped,
+      transcript: segmentsFromSpokenText(opts.transcriptText, speaker).segments
+    };
+  }
+
+  if (!mapped.summary.executiveSummary && opts.transcriptText?.trim() && opts.audio) {
+    try {
+      const json = await generateStructuredJson(
+        opts.apiKey,
+        opts.model,
+        buildAnalyzePrompt({ ...opts, audio: undefined }, unspecified, false)
+      );
+      const retry = mapStructuredOutput(json, unspecified);
+      mapped = {
+        ...retry,
+        transcript: mapped.transcript.length ? mapped.transcript : retry.transcript
+      };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : lastError;
+    }
+  }
+
+  if (!opts.skipTranscript && !mapped.transcript.length && !mapped.summary.executiveSummary) {
+    throw new GeminiError(
+      lastError ||
+        (opts.language === 'de'
+          ? 'Gemini hat ein leeres Transkript und keine Zusammenfassung geliefert.'
+          : 'Gemini returned an empty transcript and summary.')
+    );
+  }
+  if (opts.skipTranscript && !mapped.summary.executiveSummary) {
+    throw new GeminiError(
+      lastError ||
+        (opts.language === 'de' ? 'Gemini hat keine Zusammenfassung geliefert.' : 'Gemini returned an empty summary.')
+    );
+  }
+
+  return mapped;
+}
+
+function buildAnalyzePrompt(opts: AnalyzeOpts, unspecified: string, includeAudio: boolean): string {
   const outputLanguage = opts.language === 'de' ? 'German' : 'English';
   const knownParticipants = opts.participants.length
     ? opts.participants.join(', ')
     : '(none provided — infer speaker labels from the recording if possible)';
   const dictionaryTerms = dictionaryHint(loadDictionary());
 
-  const prompt = `You are analyzing a meeting for CallSummarizer.
+  return `You are analyzing a meeting for CallSummarizer.
 Return ONLY valid JSON matching this schema:
 {
   "transcript": [{"speaker": "string", "startTime": 0, "endTime": 0, "text": "string"}],
@@ -143,35 +210,43 @@ Private user notes ("My thoughts"). Use them as extra context for the summary, d
 - Do not rewrite or return the notes themselves.
 
 ${opts.privateNotes.trim()}` : ''}
-${opts.audio ? '\nThe attached media is the meeting recording. Transcribe it with speaker labels and timestamps, then summarize.' : ''}`;
-
-  const json = await generateStructuredJson(opts.apiKey, opts.model, prompt, opts.audio);
-  return mapStructuredOutput(json, unspecified);
+${includeAudio ? '\nThe attached media is the meeting recording. Transcribe it with speaker labels and timestamps, then summarize.' : ''}`;
 }
 
-export async function transcribeLiveChunk(opts: {
+function emptyCallResult(): GeminiCallResult {
+  return {
+    transcript: [],
+    summary: {
+      executiveSummary: '',
+      technicalSummary: undefined,
+      keyTopics: [],
+      decisions: [],
+      openQuestions: [],
+      nextSteps: []
+    },
+    actionItems: []
+  };
+}
+
+export async function transcribeRecordingAudio(opts: {
   apiKey: string;
   model?: string;
   language: 'de' | 'en';
   audio: { mimeType: string; base64: string };
-  previousText?: string;
 }): Promise<string> {
   const outputLanguage = opts.language === 'de' ? 'German' : 'English';
-  const tail = (opts.previousText || '').trim().split(/\s+/).slice(-20).join(' ');
   const terms = dictionaryHint(loadDictionary());
-  const prompt = `Transcribe this short meeting audio clip.
+  const prompt = `Transcribe this meeting recording.
 Return ONLY JSON: { "text": "string" }
 
 Rules:
 - Write in ${outputLanguage}.
 - Transcribe speech only. No commentary, speaker labels, or timestamps.
-- If the clip is silent, return {"text":""}.
-- Do not repeat the previous transcript. Return only new words from this clip.
-${tail ? `- Previous transcript ended with: "${tail}"` : ''}
+- If the recording is silent, return {"text":""}.
 ${terms ? `- Prefer these spellings: ${terms}` : ''}`;
 
   const json = await generateStructuredJson(opts.apiKey, opts.model, prompt, opts.audio);
-  return String((json as GeminiStructuredOutput & { text?: string }).text || '').replace(/\s+/g, ' ').trim();
+  return String(json.text || '').replace(/\s+/g, ' ').trim();
 }
 
 export async function polishDictationWithGemini(opts: {
@@ -213,7 +288,7 @@ ${source}`;
 
   try {
     const json = await generateStructuredJson(opts.apiKey, opts.model, prompt);
-    const polished = (json as GeminiStructuredOutput & { text?: string }).text;
+    const polished = json.text;
     return (polished || source).trim() || source;
   } catch {
     return source;
@@ -294,8 +369,7 @@ async function generateStructuredJson(
     );
   }
 
-  const json = await generateJsonWithApiKey(key, model, prompt, audio);
-  return json;
+  return generateJsonWithApiKey(key, model, prompt, audio);
 }
 
 async function tryGenerateViaCli(
@@ -319,6 +393,9 @@ async function tryGenerateViaCli(
       return { ok: false, message: payload?.error || `Gemini CLI Fehler (${response.status}).` };
     }
     const json = (payload.json || parseJsonPayload<GeminiStructuredOutput>(payload.raw || '')) as GeminiStructuredOutput;
+    if (!hasUsefulModelJson(json)) {
+      return { ok: false, message: payload?.error || 'Gemini CLI hat kein verwertbares JSON geliefert.' };
+    }
     return { ok: true, json };
   } catch {
     return {
@@ -401,8 +478,20 @@ function parseJsonPayload<T>(raw: string): T {
   }
 }
 
-function mapStructuredOutput(json: GeminiStructuredOutput, unspecified: string): GeminiCallResult {
-  const transcript: TranscriptSegment[] = (json.transcript || [])
+export function mapStructuredOutput(json: GeminiStructuredOutput, unspecified: string): GeminiCallResult {
+  const summaryAlias =
+    typeof json.summary === 'string'
+      ? json.summary
+      : json.summary && typeof json.summary === 'object'
+        ? json.summary.executiveSummary || ''
+        : '';
+  const rows =
+    typeof json.transcript === 'string'
+      ? json.transcript.trim()
+        ? [{ text: json.transcript, speaker: unspecified, startTime: 0, endTime: 0 }]
+        : []
+      : json.transcript || [];
+  const transcript: TranscriptSegment[] = rows
     .filter(seg => (seg.text || '').trim())
     .map((seg, index) => ({
       id: `t-${index + 1}`,
@@ -413,7 +502,7 @@ function mapStructuredOutput(json: GeminiStructuredOutput, unspecified: string):
     }));
 
   const summary: SummaryData = {
-    executiveSummary: (json.executiveSummary || '').trim(),
+    executiveSummary: (json.executiveSummary || summaryAlias || '').trim(),
     technicalSummary: (json.technicalSummary || '').trim() || undefined,
     keyTopics: asStringList(json.keyTopics),
     decisions: asStringList(json.decisions),

@@ -7,14 +7,13 @@ vi.mock('./mediaCapture', () => ({
   stopRecorderWithBlob: vi.fn(),
   stopTracks: vi.fn(),
   pauseRecorder: vi.fn(),
-  resumeRecorder: vi.fn(),
-  captureStreamWindow: vi.fn(async () => new Blob()),
-  mergeLiveTranscript: vi.fn((left: string, right: string) => `${left} ${right}`.trim())
+  resumeRecorder: vi.fn()
 }));
 
 vi.mock('./gemini', () => ({
+  MAX_INLINE_BYTES: 15 * 1024 * 1024,
   fileToInlinePart: vi.fn(),
-  transcribeLiveChunk: vi.fn()
+  transcribeRecordingAudio: vi.fn()
 }));
 
 vi.mock('./dictationAudio', () => ({
@@ -23,7 +22,8 @@ vi.mock('./dictationAudio', () => ({
   deleteAudioBlob: vi.fn(async () => undefined)
 }));
 
-import { createRecorder, openMicStream } from './mediaCapture';
+import { createRecorder, openMicStream, startSpeechRecognition } from './mediaCapture';
+import { fileToInlinePart, transcribeRecordingAudio } from './gemini';
 import { loadRecord } from './dictationAudio';
 import {
   clearLiveRecording,
@@ -36,6 +36,9 @@ import {
 const mockedOpenMic = vi.mocked(openMicStream);
 const mockedCreateRecorder = vi.mocked(createRecorder);
 const mockedLoadRecord = vi.mocked(loadRecord);
+const mockedTranscribe = vi.mocked(transcribeRecordingAudio);
+const mockedInline = vi.mocked(fileToInlinePart);
+const mockedSpeech = vi.mocked(startSpeechRecognition);
 
 describe('live recording session persistence', () => {
   beforeEach(async () => {
@@ -72,5 +75,22 @@ describe('live recording session persistence', () => {
     expect(after.objectUrl).toBe(urlBefore);
     expect(after.transcript).toBe('keep me');
     expect(mockedCreateRecorder).not.toHaveBeenCalled();
+    expect(mockedTranscribe).not.toHaveBeenCalled();
+    expect(mockedInline).not.toHaveBeenCalled();
+  });
+
+  it('does not start chunked Gemini transcription while recording', async () => {
+    mockedOpenMic.mockResolvedValue({ getAudioTracks: () => [{ onended: null }] } as unknown as MediaStream);
+    mockedCreateRecorder.mockReturnValue({
+      recorder: { start: vi.fn(), state: 'recording' } as unknown as MediaRecorder,
+      mimeType: 'audio/webm;codecs=opus'
+    });
+
+    await startLiveSession({ lang: 'de' });
+
+    expect(mockedSpeech).toHaveBeenCalledTimes(1);
+    expect(mockedCreateRecorder).toHaveBeenCalledTimes(1);
+    expect(mockedTranscribe).not.toHaveBeenCalled();
+    expect(getLiveSnapshot().status).toBe('recording');
   });
 });

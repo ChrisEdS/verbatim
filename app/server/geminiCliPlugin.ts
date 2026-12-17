@@ -2,15 +2,18 @@ import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
 import { DEFAULT_GEMINI_MODEL, GEMINI_CLI_MODELS } from '../src/data/geminiModels';
+import { parseCliEnvelope } from '../src/services/geminiCliEnvelope';
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const FALLBACK_MODELS = GEMINI_CLI_MODELS.map(model => model.id);
 const MAX_BODY_BYTES = 18 * 1024 * 1024;
 const MAX_PROMPT_CHARS = 120_000;
+const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 type GenerateBody = {
   prompt?: string;
@@ -19,6 +22,17 @@ type GenerateBody = {
   mimeType?: string;
   fileName?: string;
 };
+
+let cliQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueCli<T>(work: () => Promise<T>): Promise<T> {
+  const run = cliQueue.then(work, work);
+  cliQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 
 export function geminiCliPlugin(): Plugin {
   const handler = createHandler();
@@ -59,7 +73,7 @@ function createHandler() {
       void (async () => {
         try {
           const body = await readJsonBody<GenerateBody>(req);
-          const result = await runGeminiGenerate(body);
+          const result = await enqueueCli(() => runGeminiGenerate(body));
           sendJson(res, 200, result);
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Gemini CLI failed.';
@@ -113,11 +127,13 @@ async function runGeminiGenerate(body: GenerateBody): Promise<{ json: unknown; m
 
   try {
     let fullPrompt = prompt;
+    let includeDir: string | undefined;
     if (body.audioBase64) {
       const ext = extensionForMime(body.mimeType, body.fileName);
       const filePath = path.join(workDir, `recording${ext}`);
       writeFileSync(filePath, Buffer.from(body.audioBase64, 'base64'));
-      fullPrompt = `Read the attached recording @recording${ext}\n\n${prompt}`;
+      fullPrompt = `Read the attached recording @${filePath}\n\n${prompt}`;
+      includeDir = workDir;
     }
 
     const preferred = (body.model || '').trim();
@@ -126,16 +142,9 @@ async function runGeminiGenerate(body: GenerateBody): Promise<{ json: unknown; m
 
     for (const model of models) {
       try {
-        const raw = await spawnGemini(bin, workDir, fullPrompt, model);
-        const envelope = JSON.parse(raw) as { response?: string; error?: { message?: string } };
-        if (envelope.error?.message) {
-          lastError = envelope.error.message;
-          if (isQuotaError(lastError)) continue;
-          throw new Error(lastError);
-        }
-        const responseText = envelope.response || raw;
-        const json = parseModelJson(responseText);
-        return { json, model, raw: responseText };
+        const spawned = await spawnGemini(bin, fullPrompt, model, includeDir);
+        const parsed = parseCliEnvelope(spawned.stdout, spawned.stderr);
+        return { json: parsed.json, model, raw: parsed.raw };
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
         if (isQuotaError(lastError)) continue;
@@ -149,13 +158,21 @@ async function runGeminiGenerate(body: GenerateBody): Promise<{ json: unknown; m
   }
 }
 
-function spawnGemini(bin: string, cwd: string, prompt: string, model: string): Promise<string> {
+function spawnGemini(
+  bin: string,
+  prompt: string,
+  model: string,
+  includeDir?: string
+): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
+    const args = ['-m', model, '-o', 'json', '-p', prompt, '--skip-trust', '--approval-mode', 'yolo'];
+    if (includeDir) args.push('--include-directories', includeDir);
+
     execFile(
       bin,
-      ['-m', model, '-o', 'json', '-p', prompt, '--include-directories', cwd, '--skip-trust'],
+      args,
       {
-        cwd,
+        cwd: APP_ROOT,
         env: {
           ...process.env,
           CI: 'true',
@@ -168,11 +185,12 @@ function spawnGemini(bin: string, cwd: string, prompt: string, model: string): P
       },
       (error, stdout, stderr) => {
         const out = String(stdout || '').trim();
+        const errText = String(stderr || '').trim();
         if (out) {
-          resolve(out.includes('{') ? out.slice(out.indexOf('{')) : out);
+          resolve({ stdout: out.includes('{') ? out.slice(out.indexOf('{')) : out, stderr: errText });
           return;
         }
-        reject(new Error(error?.message || stderr || 'Gemini CLI ohne Ausgabe.'));
+        reject(new Error(error?.message || errText || 'Gemini CLI ohne Ausgabe.'));
       }
     );
   });
@@ -212,20 +230,6 @@ function extensionForMime(mimeType?: string, fileName?: string): string {
   if (mime.includes('ogg')) return '.ogg';
   if (mime.includes('webm')) return '.webm';
   return '.webm';
-}
-
-function parseModelJson(raw: string): unknown {
-  const trimmed = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    const start = trimmed.indexOf('{');
-    const end = trimmed.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      return JSON.parse(trimmed.slice(start, end + 1));
-    }
-    throw new Error('Gemini CLI hat kein gültiges JSON geliefert.');
-  }
 }
 
 function isQuotaError(message: string): boolean {

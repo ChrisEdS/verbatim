@@ -349,7 +349,8 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
       realDuration = fileDurationSec > 0 ? fileDurationSec : 0;
     } else if (activeTab === 'record') {
       const blob = stoppedBlob || recordedAudioBlob;
-      if (!blob && !recordedTranscriptInput.trim() && !liveTranscript.trim()) {
+      transcriptText = recordedTranscriptInput.trim() || liveTranscript.trim() || undefined;
+      if (!blob && !transcriptText) {
         setProcessingError(
           uiLanguage === 'en'
             ? 'Record audio or capture live speech before analyzing.'
@@ -357,10 +358,14 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
         );
         return;
       }
-      audioSource = blob;
-      audioMime = blob?.type || 'audio/webm';
+      if (blob && blob.size > 0 && blob.size <= MAX_INLINE_BYTES) {
+        audioSource = blob;
+        audioMime = blob.type || live.mimeType || 'audio/webm;codecs=opus';
+      } else if (blob && blob.size > MAX_INLINE_BYTES && !transcriptText) {
+        setProcessingError(tc.uploadMaxSize);
+        return;
+      }
       realDuration = Math.max(recordSeconds, 1);
-      transcriptText = recordedTranscriptInput.trim() || liveTranscript.trim() || undefined;
     } else {
       if (!pastedTranscript.trim()) {
         setProcessingError(
@@ -409,14 +414,6 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
 
       const finalTranscript =
         parsedTranscript && parsedTranscript.length > 0 ? parsedTranscript : result.transcript;
-
-      if (finalTranscript.length === 0 && !result.summary.executiveSummary) {
-        throw new GeminiError(
-          uiLanguage === 'en'
-            ? 'Gemini returned an empty transcript and summary.'
-            : 'Gemini hat ein leeres Transkript und keine Zusammenfassung geliefert.'
-        );
-      }
 
       const durationFromTranscript = finalTranscript.length
         ? Math.max(...finalTranscript.map(seg => seg.endTime || 0))
@@ -650,7 +647,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                 )}
 
                 {isRecording ? (
-                  <div>
+                  <div className="recording-live">
                     <div style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
                       <span className="rec-pulse" />
                       <span style={{ fontWeight: 600, color: 'var(--danger)' }}>
@@ -723,7 +720,7 @@ export const NewCallModal: React.FC<NewCallModalProps> = ({
                         )}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                    <div className="recording-live-actions">
                       <button type="button" className="btn-secondary" onClick={minimizeRecording}>
                         {uiLanguage === 'en' ? 'Continue in background' : 'Im Hintergrund weiter'}
                       </button>

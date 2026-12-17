@@ -1768,8 +1768,8 @@ code {
 
 .live-note-grid.is-transcript .live-transcript-pane,
 .live-note-grid.is-thoughts .live-thoughts-pane {
-  min-height: min(48vh, 420px);
-  max-height: min(68vh, 720px);
+  min-height: min(36vh, 320px);
+  max-height: min(52vh, 520px);
 }
 
 .live-note-grid.is-transcript .live-transcript-text,
@@ -2064,6 +2064,21 @@ code {
   text-align: center;
   margin-bottom: 1rem;
   min-width: 0;
+}
+
+.recording-live {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.recording-live-actions {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  margin-top: 0.25rem;
 }
 
 .recording-restore-banner {

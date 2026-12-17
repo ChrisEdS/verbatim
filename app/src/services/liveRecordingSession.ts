@@ -1,9 +1,7 @@
 import { deleteAudioBlob, loadRecord, saveRecord } from './dictationAudio';
-import { fileToInlinePart, transcribeLiveChunk } from './gemini';
+import { fileToInlinePart, MAX_INLINE_BYTES, transcribeRecordingAudio } from './gemini';
 import {
-  captureStreamWindow,
   createRecorder,
-  mergeLiveTranscript,
   openMicStream,
   pauseRecorder,
   resumeRecorder,
@@ -87,87 +85,12 @@ function idleState(): Internal {
 const state: Internal = idleState();
 let deviceLostHandler: (() => void) | null = null;
 let recognitionGeneration = 0;
-let transcribeGeneration = 0;
-let lastSpeechAt = 0;
-let transcriptSource: 'speech' | 'gemini' | null = null;
+let fillGeneration = 0;
 let transcribeOpts: { lang: 'de' | 'en'; apiKey: string; model?: string } | null = null;
 let persistChain: Promise<void> = Promise.resolve();
 
-const LIVE_WINDOW_MS = 4000;
-
-function stopLiveTranscribe(): void {
-  transcribeGeneration += 1;
-}
-
-function startLiveTranscribe(): void {
-  if (!transcribeOpts || !state.stream) return;
-  const session = ++transcribeGeneration;
-  const pending: Blob[] = [];
-  void captureLiveWindows(session, pending);
-  void drainLiveWindows(session, pending);
-}
-
-async function captureLiveWindows(session: number, pending: Blob[]): Promise<void> {
-  while (session === transcribeGeneration && state.status === 'recording' && state.stream) {
-    try {
-      const blob = await captureStreamWindow(state.stream, LIVE_WINDOW_MS);
-      if (session !== transcribeGeneration) return;
-      if (blob.size > 0) {
-        if (pending.length >= 4) pending.shift();
-        pending.push(blob);
-      }
-    } catch (err) {
-      console.warn('Live transcript window failed:', err);
-      await new Promise(resolve => setTimeout(resolve, 500));
-    }
-  }
-}
-
-async function drainLiveWindows(session: number, pending: Blob[]): Promise<void> {
-  const opts = transcribeOpts;
-  if (!opts) return;
-
-  while (session === transcribeGeneration) {
-    const blob = pending.shift();
-    if (!blob) {
-      if (state.status !== 'recording' && session === transcribeGeneration) return;
-      await new Promise(resolve => setTimeout(resolve, 200));
-      continue;
-    }
-    if (transcriptSource === 'speech' && Date.now() - lastSpeechAt < 8000) continue;
-
-    try {
-      const audio = await fileToInlinePart(blob, blob.type);
-      if (session !== transcribeGeneration) return;
-      const text = await transcribeLiveChunk({
-        apiKey: opts.apiKey,
-        model: opts.model,
-        language: opts.lang,
-        audio,
-        previousText: state.transcript
-      });
-      if (session !== transcribeGeneration || !text) continue;
-      if (transcriptSource === 'speech' && Date.now() - lastSpeechAt < 4000) continue;
-      transcriptSource = 'gemini';
-      const merged = mergeLiveTranscript(state.transcript, text);
-      if (merged !== state.transcript) {
-        state.transcript = merged;
-        state.speechError = null;
-        emit();
-      }
-    } catch (err) {
-      if (session !== transcribeGeneration) return;
-      if (!state.transcript) {
-        state.speechError =
-          opts.lang === 'de'
-            ? 'Live-Transkript wartet auf Gemini. Die Aufnahme läuft weiter.'
-            : 'Live transcript is waiting on Gemini. Recording continues.';
-        emit();
-      }
-      console.warn('Live transcript Gemini error:', err);
-      await new Promise(resolve => setTimeout(resolve, 8000));
-    }
-  }
+function cancelPendingFill(): void {
+  fillGeneration += 1;
 }
 
 function emit(): void {
@@ -223,8 +146,8 @@ function speechErrorMessage(err: unknown, lang: 'de' | 'en'): string | null {
   }
   if (code === 'audio-capture') {
     return lang === 'de'
-      ? 'Chrome kann das Mikrofon für das Live-Transkript nicht öffnen.'
-      : 'Chrome cannot open the microphone for live transcript.';
+      ? 'Chrome kann das Mikrofon für das Live-Transkript nicht öffnen. Die Aufnahme läuft weiter.'
+      : 'Chrome cannot open the microphone for live transcript. Recording continues.';
   }
   return null;
 }
@@ -308,6 +231,42 @@ function discardReadyMedia(): void {
   state.blob = null;
 }
 
+async function fillTranscriptIfEmpty(blob: Blob): Promise<void> {
+  const opts = transcribeOpts;
+  if (!opts || state.transcript.trim()) return;
+  if (!blob.size || blob.size > MAX_INLINE_BYTES) return;
+  const session = ++fillGeneration;
+  state.speechError =
+    opts.lang === 'de'
+      ? 'Aufnahme ist fertig. Das Transkript wird ergänzt…'
+      : 'Recording stopped. Filling the transcript…';
+  emit();
+  try {
+    const audio = await fileToInlinePart(blob, state.mimeType || blob.type);
+    if (session !== fillGeneration || state.transcript.trim()) return;
+    const text = await transcribeRecordingAudio({
+      apiKey: opts.apiKey,
+      model: opts.model,
+      language: opts.lang,
+      audio
+    });
+    if (session !== fillGeneration || !text.trim()) return;
+    state.transcript = text.trim();
+    state.speechError = null;
+    emit();
+    await persistLiveDraftNow();
+  } catch (err) {
+    if (session !== fillGeneration || state.transcript.trim()) return;
+    state.speechError =
+      err instanceof Error
+        ? err.message
+        : opts.lang === 'de'
+          ? 'Nachträgliche Transkription fehlgeschlagen.'
+          : 'Could not fill the transcript after recording.';
+    emit();
+  }
+}
+
 export async function startLiveSession(opts: {
   lang: 'de' | 'en';
   apiKey?: string;
@@ -317,12 +276,10 @@ export async function startLiveSession(opts: {
 
   const generation = ++recognitionGeneration;
   const previousTranscript = state.transcript;
-  stopLiveTranscribe();
+  cancelPendingFill();
   state.recognition?.abort();
   state.transcript = '';
   state.speechError = null;
-  lastSpeechAt = 0;
-  transcriptSource = null;
   transcribeOpts = { lang: opts.lang, apiKey: opts.apiKey || '', model: opts.model };
   // Chrome only allows speech recognition to start in the click itself.
   // Awaiting the microphone first drops that gesture and the transcript stays empty.
@@ -330,9 +287,6 @@ export async function startLiveSession(opts: {
     lang: opts.lang,
     onResult: text => {
       if (generation !== recognitionGeneration || !text.trim()) return;
-      if (transcriptSource === 'gemini') return;
-      transcriptSource = 'speech';
-      lastSpeechAt = Date.now();
       state.transcript = text;
       state.speechError = null;
       emit();
@@ -354,7 +308,6 @@ export async function startLiveSession(opts: {
     });
   } catch (err) {
     recognitionGeneration += 1;
-    stopLiveTranscribe();
     state.recognition?.abort();
     state.recognition = null;
     state.transcript = previousTranscript;
@@ -376,7 +329,6 @@ export async function startLiveSession(opts: {
   state.recorder = recorder;
   state.mimeType = mimeType;
   state.status = 'recording';
-  startLiveTranscribe();
   startClock();
   emit();
 }
@@ -387,7 +339,7 @@ export async function stopLiveSession(): Promise<Blob | null> {
   }
 
   stopClock();
-  stopLiveTranscribe();
+  cancelPendingFill();
   if (state.status === 'recording') {
     state.elapsedSec = Math.max(0, Math.round((Date.now() - state.tickStartedAt) / 1000));
   }
@@ -413,13 +365,13 @@ export async function stopLiveSession(): Promise<Blob | null> {
   state.status = 'ready';
   await persistLiveDraftNow();
   emit();
+  await fillTranscriptIfEmpty(blob);
   return blob;
 }
 
 export function toggleLivePause(): void {
   if (state.status === 'recording') {
     pauseRecorder(state.recorder);
-    stopLiveTranscribe();
     stopClock();
     state.elapsedSec = Math.max(0, Math.round((Date.now() - state.tickStartedAt) / 1000));
     state.status = 'paused';
@@ -430,7 +382,6 @@ export function toggleLivePause(): void {
   if (state.status === 'paused') {
     resumeRecorder(state.recorder);
     state.status = 'recording';
-    startLiveTranscribe();
     startClock();
     emit();
   }
@@ -476,9 +427,8 @@ async function hydrateLiveRecordingInner(): Promise<LiveSnapshot> {
 
 export async function clearLiveRecording(): Promise<void> {
   stopClock();
-  stopLiveTranscribe();
+  cancelPendingFill();
   transcribeOpts = null;
-  transcriptSource = null;
   if (state.persistTimer) {
     clearTimeout(state.persistTimer);
     state.persistTimer = null;

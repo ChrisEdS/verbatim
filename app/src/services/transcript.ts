@@ -91,6 +91,45 @@ export function parseTranscriptContent(
   return { segments, fullText };
 }
 
+export function segmentsFromSpokenText(
+  raw: string,
+  defaultSpeaker: string
+): { segments: TranscriptSegment[]; fullText: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { segments: [], fullText: '' };
+  if (trimmed.includes('\n') || trimmed.includes('-->')) {
+    return parseTranscriptContent(trimmed, defaultSpeaker);
+  }
+
+  const sentences = trimmed.split(/(?<=[.!?…])\s+/).map(part => part.trim()).filter(Boolean);
+  const chunks = sentences.length > 1 ? sentences : splitEveryNWords(trimmed, 40);
+  let idCounter = 1;
+  let timeOffset = 0;
+  const segments: TranscriptSegment[] = chunks.map(text => {
+    const dur = Math.max(8, Math.round(text.length * 0.05));
+    const segment: TranscriptSegment = {
+      id: `t-${idCounter++}`,
+      speaker: defaultSpeaker,
+      startTime: timeOffset,
+      endTime: timeOffset + dur,
+      text
+    };
+    timeOffset += dur;
+    return segment;
+  });
+  return { segments, fullText: trimmed };
+}
+
+function splitEveryNWords(text: string, size: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length <= size) return [text];
+  const chunks: string[] = [];
+  for (let i = 0; i < words.length; i += size) {
+    chunks.push(words.slice(i, i + size).join(' '));
+  }
+  return chunks;
+}
+
 export function formatClock(sec: number): string {
   const safe = Math.max(0, Math.floor(sec) || 0);
   const m = Math.floor(safe / 60).toString().padStart(2, '0');

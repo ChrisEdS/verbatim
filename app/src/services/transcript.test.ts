@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, parseTranscriptContent } from './transcript';
+import { formatClock, parseTranscriptContent, segmentsFromSpokenText } from './transcript';
 
 describe('parseTranscriptContent', () => {
   it('parses speaker-prefixed paragraphs', () => {
@@ -25,6 +25,17 @@ Weiter geht es`;
     expect(segments[0].startTime).toBe(1);
     expect(segments[0].endTime).toBe(4);
     expect(segments[0].text).toMatch(/Willkommen/);
+  });
+});
+
+describe('segmentsFromSpokenText', () => {
+  it('splits a punctuation-free wall of speech into word chunks', () => {
+    const words = Array.from({ length: 90 }, (_, i) => `Wort${i + 1}`).join(' ');
+    const { segments } = segmentsFromSpokenText(words, 'Alex');
+    expect(segments.length).toBeGreaterThan(1);
+    expect(segments[0].speaker).toBe('Alex');
+    expect(segments.map(seg => seg.text).join(' ')).toContain('Wort1');
+    expect(segments.map(seg => seg.text).join(' ')).toContain('Wort90');
   });
 });
 

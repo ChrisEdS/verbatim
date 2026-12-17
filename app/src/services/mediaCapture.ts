@@ -273,63 +273,6 @@ export function createRecorder(
   return { recorder, mimeType: mimeType || 'audio/webm' };
 }
 
-export function captureStreamWindow(stream: MediaStream, durationMs: number): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    const cloned = new MediaStream(stream.getAudioTracks().map(track => track.clone()));
-    const mimeType = pickRecorderMime();
-    let recorder: MediaRecorder;
-    try {
-      recorder = mimeType ? new MediaRecorder(cloned, { mimeType }) : new MediaRecorder(cloned);
-    } catch (err) {
-      cloned.getTracks().forEach(track => track.stop());
-      reject(err);
-      return;
-    }
-
-    const parts: Blob[] = [];
-    let settled = false;
-    let timer = 0;
-    const release = () => cloned.getTracks().forEach(track => track.stop());
-    const succeed = () => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      release();
-      resolve(new Blob(parts, { type: recorder.mimeType || mimeType || 'audio/webm' }));
-    };
-    const fail = (err: unknown) => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      release();
-      reject(err);
-    };
-    timer = window.setTimeout(() => {
-      if (recorder.state !== 'inactive') {
-        try {
-          recorder.stop();
-        } catch {
-          succeed();
-        }
-      }
-    }, durationMs);
-
-    recorder.ondataavailable = event => {
-      if (event.data && event.data.size > 0) parts.push(event.data);
-    };
-    recorder.onerror = () => {
-      fail(new Error('Live-Transkript konnte diesen Abschnitt nicht aufzeichnen.'));
-    };
-    recorder.onstop = () => succeed();
-
-    try {
-      recorder.start();
-    } catch (err) {
-      fail(err);
-    }
-  });
-}
-
 export function pauseRecorder(recorder: MediaRecorder | null): void {
   if (recorder?.state === 'recording') recorder.pause();
 }
