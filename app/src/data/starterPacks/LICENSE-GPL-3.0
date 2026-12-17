@@ -1,0 +1,10 @@
+A small subset of prompt text in awesomePrompts.ts is adapted from
+ai-boost/awesome-prompts (https://github.com/ai-boost/awesome-prompts),
+licensed under GNU GPL v3.0.
+
+This is a vendored excerpt for optional local import, not a copy of the
+full repository. Redistribution of these prompt texts must keep this
+notice and the GPL-3.0 terms.
+
+Full license: https://www.gnu.org/licenses/gpl-3.0.html
+Source: https://github.com/ai-boost/awesome-prompts

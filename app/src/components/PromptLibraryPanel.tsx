@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AppSettings,
   LibraryPrompt,
@@ -8,7 +8,7 @@ import {
   UiLanguage
 } from '../types';
 import { translations } from '../data/translations';
-import { CopyIcon, PlusIcon, SearchIcon, TrashIcon } from './Icons';
+import { CopyIcon, DownloadIcon, PlusIcon, SearchIcon, TrashIcon, UploadIcon } from './Icons';
 import { GeminiModelSelect } from './GeminiModelSelect';
 import {
   createPromptFromWriter,
@@ -30,7 +30,23 @@ import {
   updatePromptRecord,
   versionsForPrompt
 } from '../services/promptLibrary';
-import { isPromptTechnique, PROMPT_TECHNIQUES } from '../services/promptStudio';
+import {
+  loadPromptStudioSettings,
+  savePromptStudioSettings,
+  isPromptTechnique,
+  PROMPT_TECHNIQUES
+} from '../services/promptStudio';
+import {
+  applyImport,
+  DuplicateMode,
+  exportPromptsCsv,
+  exportPromptsJson,
+  exportPromptsMarkdown,
+  parseImportFile,
+  starterToInput
+} from '../services/promptImportExport';
+import { downloadTextFile } from '../services/aiStyleFiles';
+import { STARTER_PACKS } from '../data/starterPacks';
 import { createTestCase } from '../services/promptPlayground';
 import { PromptPlayground } from './PromptPlayground';
 import { PromptVersionDiff } from './PromptVersionDiff';
@@ -65,6 +81,11 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
   const [diffTo, setDiffTo] = useState('');
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [studio, setStudio] = useState(() => loadPromptStudioSettings());
+  const [duplicateMode, setDuplicateMode] = useState<DuplicateMode>('skip');
+  const [selectedStarter, setSelectedStarter] = useState<Record<string, boolean>>({});
+  const [licenseOk, setLicenseOk] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const persist = (nextPrompts: LibraryPrompt[], nextVersions: PromptVersion[]) => {
     setPrompts(nextPrompts);
@@ -244,6 +265,116 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
             {t.newPrompt}
           </button>
         </div>
+        <div className="page-header-actions" style={{ justifyContent: 'flex-start', marginBottom: '0.75rem' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => downloadTextFile('prompts.json', exportPromptsJson(prompts), 'application/json')}
+          >
+            <DownloadIcon size={14} />
+            {t.exportJson}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => downloadTextFile('prompts.csv', exportPromptsCsv(prompts), 'text/csv')}
+          >
+            {t.exportCsv}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => downloadTextFile('prompts.md', exportPromptsMarkdown(prompts), 'text/markdown')}
+          >
+            {t.exportMd}
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}>
+            <UploadIcon size={14} />
+            {t.importFile}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,.csv,.md,.markdown,text/csv,application/json,text/markdown"
+            hidden
+            onChange={async e => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              try {
+                const text = await file.text();
+                const incoming = parseImportFile(file.name, text);
+                const result = applyImport(prompts, versions, incoming, duplicateMode);
+                persist(result.prompts, result.versions);
+                if (result.skipped) setError(t.importDuplicates(result.skipped));
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              }
+            }}
+          />
+          <select value={duplicateMode} onChange={e => setDuplicateMode(e.target.value === 'overwrite' ? 'overwrite' : 'skip')}>
+            <option value="skip">{t.skipDuplicates}</option>
+            <option value="overwrite">{t.overwriteDuplicates}</option>
+          </select>
+        </div>
+        <label className="prompt-studio-check">
+          <input
+            type="checkbox"
+            checked={studio.starterPacksEnabled}
+            onChange={e => {
+              const next = { ...studio, starterPacksEnabled: e.target.checked };
+              setStudio(next);
+              try {
+                savePromptStudioSettings(next);
+              } catch {
+                /* quota */
+              }
+            }}
+          />
+          {t.starterPacksToggle}
+        </label>
+        {studio.starterPacksEnabled ? (
+          <div className="prompt-studio-starters">
+            <h3 className="section-title">{t.starterPacks}</h3>
+            {STARTER_PACKS.map(pack => (
+              <div key={pack.id} className="prompt-studio-license">
+                <strong>{pack.title}</strong>
+                <p>{pack.license === 'cc0' ? t.licenseCc0 : t.licenseGpl}</p>
+                {pack.prompts.map(item => (
+                  <label key={item.id} className="prompt-studio-check">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedStarter[item.id])}
+                      onChange={e => setSelectedStarter({ ...selectedStarter, [item.id]: e.target.checked })}
+                    />
+                    {item.title}
+                  </label>
+                ))}
+              </div>
+            ))}
+            <label className="prompt-studio-check">
+              <input type="checkbox" checked={licenseOk} onChange={e => setLicenseOk(e.target.checked)} />
+              {t.licenseAccept}
+            </label>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={!licenseOk}
+              onClick={() => {
+                const chosen = STARTER_PACKS.flatMap(pack => pack.prompts).filter(item => selectedStarter[item.id]);
+                if (!chosen.length) return;
+                const result = applyImport(prompts, versions, chosen.map(starterToInput), duplicateMode);
+                persist(result.prompts, result.versions);
+                setSelectedStarter({});
+                setLicenseOk(false);
+              }}
+            >
+              {t.importSelected}
+            </button>
+          </div>
+        ) : (
+          <p className="entry-meta">{t.starterPacksDisabled}</p>
+        )}
         <div className="prompt-studio-filters">
           <select value={filter.category} onChange={e => setFilter({ ...filter, category: e.target.value })} aria-label={t.filterCategory}>
             <option value="">{t.filterAll}</option>
