@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppSettings, PromptTechnique, PromptWriterDraft, UiLanguage } from '../types';
 import { translations } from '../data/translations';
-import { CopyIcon, PromptStudioIcon, SparklesIcon } from './Icons';
+import { CopyIcon, SparklesIcon } from './Icons';
+import { PromptTechniqueHelp, techniqueHintText } from './PromptTechniqueHelp';
 import { GeminiModelSelect } from './GeminiModelSelect';
 import { GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
 import { loadWriterDraft, saveWriterDraft } from '../services/promptStudio';
@@ -41,6 +42,10 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
   const saveTimer = useRef<number | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const isMac = useMemo(
+    () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform),
+    []
+  );
 
   const persist = (next: PromptWriterDraft, immediate = false) => {
     setDraft(next);
@@ -185,9 +190,87 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
     // generate/copy close over draft; re-bind when draft identity changes
   });
 
+  const optionsBlock = (
+    <details className="prompt-studio-details">
+      <summary>{t.options}</summary>
+      <div className="prompt-studio-filters">
+        <div className="prompt-studio-field">
+          <label>
+            {t.targetModel}
+            <GeminiModelSelect
+              value={draft.targetModel || settings.geminiModel}
+              onChange={model => persist({ ...draft, targetModel: model })}
+              uiLanguage={uiLanguage}
+            />
+          </label>
+        </div>
+        <div className="prompt-studio-field">
+          <label>
+            <span className="prompt-studio-label-row">
+              {t.technique}
+              <PromptTechniqueHelp uiLanguage={uiLanguage} includeAuto />
+            </span>
+            <select
+              value={draft.technique}
+              aria-label={t.technique}
+              onChange={e => persist({ ...draft, technique: e.target.value as PromptTechnique })}
+            >
+              {TECHNIQUE_IDS.map(id => (
+                <option key={id} value={id} title={techniqueHintText(t, id)}>
+                  {techniqueLabel(id)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label>
+          {t.tone}
+          <input
+            value={draft.tone}
+            onChange={e => persist({ ...draft, tone: e.target.value })}
+            placeholder={t.tonePlaceholder}
+          />
+        </label>
+        <label>
+          {t.outputFormat}
+          <input
+            value={draft.outputFormat}
+            onChange={e => persist({ ...draft, outputFormat: e.target.value })}
+            placeholder={t.outputFormatPlaceholder}
+          />
+        </label>
+      </div>
+      <p className="entry-meta">{t.targetModelHint}</p>
+      <label>
+        {t.examples}
+        <textarea
+          rows={4}
+          value={draft.examples}
+          onChange={e => persist({ ...draft, examples: e.target.value })}
+          placeholder={t.examplesPlaceholder}
+        />
+      </label>
+      <div className="prompt-studio-option-row">
+        <label>
+          {t.variantCount}
+          <input
+            type="number"
+            min={2}
+            max={8}
+            value={variantCount}
+            onChange={e => setVariantCount(Math.min(8, Math.max(2, Number(e.target.value) || DEFAULT_VARIANT_COUNT)))}
+          />
+        </label>
+        <button type="button" className="btn-secondary" onClick={() => void runVariants()} disabled={busy}>
+          {t.variants}
+        </button>
+      </div>
+    </details>
+  );
+
   return (
     <div className="prompt-studio-writer">
-      <div className="section-card stack-form">
+      <div className="prompt-studio-writer-toolbar">
         <div className="prompt-studio-mode">
           <button
             type="button"
@@ -204,209 +287,145 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
             {t.modeImprove}
           </button>
         </div>
-
-        <label>
-          {t.taskLabel}
-          <textarea
-            rows={4}
-            value={draft.task}
-            onChange={e => persist({ ...draft, task: e.target.value })}
-            placeholder={t.taskPlaceholder}
-          />
-        </label>
-
-        {draft.mode === 'improve' && (
-          <label>
-            {t.existingPromptLabel}
-            <textarea
-              rows={8}
-              value={draft.existingPrompt}
-              onChange={e => persist({ ...draft, existingPrompt: e.target.value })}
-              placeholder={t.existingPromptPlaceholder}
-            />
-          </label>
-        )}
-
-        <div className="prompt-studio-filters">
-          <label>
-            {t.targetModel}
-            <GeminiModelSelect
-              value={draft.targetModel || settings.geminiModel}
-              onChange={model => persist({ ...draft, targetModel: model })}
-              uiLanguage={uiLanguage}
-            />
-          </label>
-          <label>
-            {t.technique}
-            <select
-              value={draft.technique}
-              onChange={e => persist({ ...draft, technique: e.target.value as PromptTechnique })}
-            >
-              {TECHNIQUE_IDS.map(id => (
-                <option key={id} value={id}>
-                  {techniqueLabel(id)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t.tone}
-            <input
-              value={draft.tone}
-              onChange={e => persist({ ...draft, tone: e.target.value })}
-              placeholder={t.tonePlaceholder}
-            />
-          </label>
-          <label>
-            {t.outputFormat}
-            <input
-              value={draft.outputFormat}
-              onChange={e => persist({ ...draft, outputFormat: e.target.value })}
-              placeholder={t.outputFormatPlaceholder}
-            />
-          </label>
-        </div>
-        <p className="entry-meta">{t.targetModelHint}</p>
-
-        <label>
-          {t.examples}
-          <textarea
-            rows={4}
-            value={draft.examples}
-            onChange={e => persist({ ...draft, examples: e.target.value })}
-            placeholder={t.examplesPlaceholder}
-          />
-        </label>
-
-        {error && (
-          <p className="prompt-studio-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
-          <button type="button" className="btn-primary" onClick={() => void generate()} disabled={busy}>
-            <SparklesIcon size={14} />
-            {busy ? t.generating : t.generate}
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => void copyPrompt()} disabled={!draft.result}>
-            <CopyIcon size={14} />
-            {copied ? t.copied : t.copyPrompt}
-          </button>
-          {onSaveToLibrary && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => onSaveToLibrary(draft)}
-              disabled={!draft.result}
-            >
-              {saved ? t.saved : t.saveToLibrary}
-            </button>
-          )}
-          <label className="prompt-studio-check">
-            {t.variantCount}
-            <input
-              type="number"
-              min={2}
-              max={8}
-              value={variantCount}
-              onChange={e => setVariantCount(Math.min(8, Math.max(2, Number(e.target.value) || DEFAULT_VARIANT_COUNT)))}
-              style={{ width: '4rem' }}
-            />
-          </label>
-          <button type="button" className="btn-secondary" onClick={() => void runVariants()} disabled={busy}>
-            {t.variants}
-          </button>
-        </div>
+        <button type="button" className="btn-primary" onClick={() => void generate()} disabled={busy}>
+          <SparklesIcon size={14} />
+          {busy ? t.generating : t.generate}
+          <kbd className="prompt-studio-kbd">{isMac ? t.shortcutGenerate : t.shortcutGenerateWin}</kbd>
+        </button>
       </div>
 
-      {draft.result ? (
-        <div className="section-card stack-form">
-          <h2 className="section-title">{t.resultPrompt}</h2>
-          <pre className="prompt-studio-result">{draft.result.prompt}</pre>
-          {usage && (
-            <p className="entry-meta">
-              {t.tokenUsage}: {usage.totalTokens}
-              {usage.estimated ? ` (${t.tokenEstimated})` : ''}
-            </p>
-          )}
-
-          <h3 className="section-title">{t.resultTechniques}</h3>
-          <ul>
-            {draft.result.techniques.map(item => (
-              <li key={`${item.id}-${item.reason}`}>
-                <strong>{techniqueLabel(item.id)}</strong> — {item.reason}
-              </li>
-            ))}
-          </ul>
-
-          <h3 className="section-title">{t.resultVariables}</h3>
-          {draft.result.variables.length === 0 ? (
-            <p className="entry-meta">—</p>
-          ) : (
-            <ul>
-              {draft.result.variables.map(item => (
-                <li key={item.name}>
-                  <code>{`{{${item.name}}}`}</code>
-                  {item.description ? ` — ${item.description}` : ''}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <h3 className="section-title">{t.resultAssumptions}</h3>
-          {draft.result.assumptions.length === 0 ? (
-            <p className="entry-meta">—</p>
-          ) : (
-            <ul>
-              {draft.result.assumptions.map(item => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          )}
-
-          {draft.mode === 'improve' && draft.result.weaknesses.length > 0 && (
-            <>
-              <h3 className="section-title">{t.resultWeaknesses}</h3>
-              <ul>
-                {draft.result.weaknesses.map(item => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          {ranking && (
-            <>
-              <h3 className="section-title">{t.ranking}</h3>
-              <p className="entry-meta">
-                {t.tokenUsage}: {ranking.usage.totalTokens}
-                {ranking.usage.estimated ? ` (${t.tokenEstimated})` : ''}
-              </p>
-              <ol>
-                {ranking.variants.map(item => (
-                  <li key={item.id}>
-                    {item.id} · {t.elo} {Math.round(item.rating)} · {item.wins}/{item.losses}/{item.ties}
-                  </li>
-                ))}
-              </ol>
-              <ul>
-                {ranking.matches.map(match => (
-                  <li key={`${match.a}-${match.b}`}>
-                    {match.a} vs {match.b}: {match.winner === 'tie' ? t.judgeTie : `${t.judgeWinner} ${match.winner}`} — {match.reason}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      ) : (
-        <div className="section-card prompt-studio-empty">
-          <p className="dictation-empty" style={{ padding: 0 }}>
-            <PromptStudioIcon size={16} /> {t.emptyWriter}
-          </p>
-        </div>
+      {error && (
+        <p className="prompt-studio-error" role="alert">
+          {error}
+        </p>
       )}
+
+      <div className="prompt-studio-split">
+        <div className="prompt-studio-pane stack-form">
+          <label className="prompt-studio-task">
+            {t.taskLabel}
+            <textarea
+              rows={draft.mode === 'improve' ? 6 : 14}
+              value={draft.task}
+              onChange={e => persist({ ...draft, task: e.target.value })}
+              placeholder={t.taskPlaceholder}
+            />
+          </label>
+          {draft.mode === 'improve' && (
+            <label className="prompt-studio-task">
+              {t.existingPromptLabel}
+              <textarea
+                rows={10}
+                value={draft.existingPrompt}
+                onChange={e => persist({ ...draft, existingPrompt: e.target.value })}
+                placeholder={t.existingPromptPlaceholder}
+              />
+            </label>
+          )}
+          {optionsBlock}
+        </div>
+
+        <div className="prompt-studio-pane stack-form">
+          <h2 className="section-title">{t.resultPrompt}</h2>
+          {draft.result ? (
+            <>
+              <pre className="prompt-studio-result prompt-studio-result-main">{draft.result.prompt}</pre>
+              <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
+                <button type="button" className="btn-secondary" onClick={() => void copyPrompt()}>
+                  <CopyIcon size={14} />
+                  {copied ? t.copied : t.copyPrompt}
+                </button>
+                {onSaveToLibrary && (
+                  <button type="button" className="btn-secondary" onClick={() => onSaveToLibrary(draft)}>
+                    {saved ? t.saved : t.saveToLibrary}
+                  </button>
+                )}
+              </div>
+              {usage && (
+                <p className="entry-meta">
+                  {t.tokenUsage}: {usage.totalTokens}
+                  {usage.estimated ? ` (${t.tokenEstimated})` : ''}
+                </p>
+              )}
+              <details className="prompt-studio-details">
+                <summary>{t.resultDetails}</summary>
+                <h3 className="section-title">{t.resultTechniques}</h3>
+                <ul>
+                  {draft.result.techniques.map(item => (
+                    <li key={`${item.id}-${item.reason}`}>
+                      <strong>{techniqueLabel(item.id)}</strong> — {item.reason}
+                    </li>
+                  ))}
+                </ul>
+                <h3 className="section-title">{t.resultVariables}</h3>
+                {draft.result.variables.length === 0 ? (
+                  <p className="entry-meta">—</p>
+                ) : (
+                  <ul>
+                    {draft.result.variables.map(item => (
+                      <li key={item.name}>
+                        <code>{`{{${item.name}}}`}</code>
+                        {item.description ? ` — ${item.description}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h3 className="section-title">{t.resultAssumptions}</h3>
+                {draft.result.assumptions.length === 0 ? (
+                  <p className="entry-meta">—</p>
+                ) : (
+                  <ul>
+                    {draft.result.assumptions.map(item => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+                {draft.mode === 'improve' && draft.result.weaknesses.length > 0 && (
+                  <>
+                    <h3 className="section-title">{t.resultWeaknesses}</h3>
+                    <ul>
+                      {draft.result.weaknesses.map(item => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </details>
+              <button type="button" className="prompt-studio-link" onClick={() => void runVariants()} disabled={busy}>
+                {t.variants}
+              </button>
+              {ranking && (
+                <>
+                  <h3 className="section-title">{t.ranking}</h3>
+                  <p className="entry-meta">
+                    {t.tokenUsage}: {ranking.usage.totalTokens}
+                    {ranking.usage.estimated ? ` (${t.tokenEstimated})` : ''}
+                  </p>
+                  <ol>
+                    {ranking.variants.map(item => (
+                      <li key={item.id}>
+                        {item.id} · {t.elo} {Math.round(item.rating)} · {item.wins}/{item.losses}/{item.ties}
+                      </li>
+                    ))}
+                  </ol>
+                  <ul>
+                    {ranking.matches.map(match => (
+                      <li key={`${match.a}-${match.b}`}>
+                        {match.a} vs {match.b}: {match.winner === 'tie' ? t.judgeTie : `${t.judgeWinner} ${match.winner}`} — {match.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          ) : (
+            <div className="prompt-studio-empty prompt-studio-empty-result">
+              <p>{t.emptyWriterResult}</p>
+              <p className="entry-meta">{t.emptyWriterResultHint}</p>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 };

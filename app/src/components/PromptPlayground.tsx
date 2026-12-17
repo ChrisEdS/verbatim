@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { AppSettings, LibraryPrompt, UiLanguage } from '../types';
+import { AppSettings, DictationTone, LibraryPrompt, UiLanguage } from '../types';
 import { translations } from '../data/translations';
+import { KLARTEXT_PROMPT_ID } from '../data/klartextLibraryPrompt';
+import { useDictation } from '../context/DictationContext';
 import { GeminiModelSelect } from './GeminiModelSelect';
 import { GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
-import { inputsForPrompt, runPlayground } from '../services/promptPlayground';
+import { loadAiStyleDraft } from '../services/aiStyle';
+import { inputsForPrompt, runPlayground, seedFromKlartextDraft } from '../services/promptPlayground';
 
 interface PromptPlaygroundProps {
   uiLanguage: UiLanguage;
@@ -21,6 +24,8 @@ export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
   onSaveAsTest
 }) => {
   const t = translations[uiLanguage].promptStudio;
+  const tones = translations[uiLanguage].dictation;
+  const { style } = useDictation();
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [model, setModel] = useState(settings.geminiModel || '');
   const [output, setOutput] = useState('');
@@ -28,13 +33,29 @@ export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const toneLabel = (id: DictationTone): string => {
+    if (id === 'casual') return tones.toneCasual;
+    if (id === 'very_casual') return tones.toneVeryCasual;
+    if (id === 'excited') return tones.toneExcited;
+    return tones.toneFormal;
+  };
+
   useEffect(() => {
     if (!prompt) {
       setInputs({});
       setOutput('');
       return;
     }
-    setInputs(inputsForPrompt(prompt, initialInputs));
+    const draft = loadAiStyleDraft(style.tone);
+    const seed = prompt.id === KLARTEXT_PROMPT_ID
+      ? seedFromKlartextDraft({
+          source: draft.source,
+          level: draft.level,
+          toneLabel: toneLabel(draft.tone),
+          audience: draft.audience
+        })
+      : undefined;
+    setInputs(inputsForPrompt(prompt, initialInputs, seed));
     setOutput('');
     setUsage(null);
     setModel(prompt.targetModel || settings.geminiModel || '');
@@ -90,7 +111,7 @@ export const PromptPlayground: React.FC<PromptPlaygroundProps> = ({
 
   return (
     <div className="section-card stack-form">
-      <h3 className="section-title">{t.playground}</h3>
+      <h3 className="section-title">{t.tryPlayground}</h3>
       <label>
         {t.targetModel}
         <GeminiModelSelect value={model || settings.geminiModel} onChange={setModel} uiLanguage={uiLanguage} />

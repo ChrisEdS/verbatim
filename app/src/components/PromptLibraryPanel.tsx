@@ -8,8 +8,20 @@ import {
   UiLanguage
 } from '../types';
 import { translations } from '../data/translations';
-import { CopyIcon, DownloadIcon, PlusIcon, SearchIcon, TrashIcon, UploadIcon } from './Icons';
+import {
+  CopyIcon,
+  DownloadIcon,
+  DuplicateIcon,
+  FilterIcon,
+  PlusIcon,
+  SearchIcon,
+  StarIcon,
+  TrashIcon,
+  UploadIcon,
+  XIcon
+} from './Icons';
 import { GeminiModelSelect } from './GeminiModelSelect';
+import { useModalA11y } from '../hooks/useModalA11y';
 import {
   createPromptFromWriter,
   createPromptRecord,
@@ -49,6 +61,7 @@ import { downloadTextFile } from '../services/aiStyleFiles';
 import { STARTER_PACKS } from '../data/starterPacks';
 import { createTestCase } from '../services/promptPlayground';
 import { PromptPlayground } from './PromptPlayground';
+import { PromptTechniqueHelp, techniqueHintText } from './PromptTechniqueHelp';
 import { PromptVersionDiff } from './PromptVersionDiff';
 
 interface PromptLibraryPanelProps {
@@ -56,6 +69,7 @@ interface PromptLibraryPanelProps {
   settings: AppSettings;
   incomingWriterDraft?: PromptWriterDraft | null;
   onIncomingConsumed?: () => void;
+  onOpenTests?: () => void;
 }
 
 function tagsFromInput(value: string): string[] {
@@ -69,12 +83,15 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
   uiLanguage,
   settings,
   incomingWriterDraft,
-  onIncomingConsumed
+  onIncomingConsumed,
+  onOpenTests
 }) => {
   const t = translations[uiLanguage].promptStudio;
   const [prompts, setPrompts] = useState<LibraryPrompt[]>(() => loadPromptLibrary());
   const [versions, setVersions] = useState<PromptVersion[]>(() => loadPromptVersions());
   const [filter, setFilter] = useState<PromptLibraryFilter>(EMPTY_LIBRARY_FILTER);
+  const [showFilters, setShowFilters] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(prompts[0]?.id || null);
   const [changeNote, setChangeNote] = useState('');
   const [diffFrom, setDiffFrom] = useState('');
@@ -86,6 +103,9 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
   const [selectedStarter, setSelectedStarter] = useState<Record<string, boolean>>({});
   const [licenseOk, setLicenseOk] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const importDialogRef = useRef<HTMLDivElement>(null);
+
+  useModalA11y(importOpen, () => setImportOpen(false), importDialogRef);
 
   const persist = (nextPrompts: LibraryPrompt[], nextVersions: PromptVersion[]) => {
     setPrompts(nextPrompts);
@@ -246,12 +266,24 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
   const diff = fromVersion && toVersion ? diffLines(fromVersion.content, toVersion.content) : [];
 
   const selectOptions = (key: 'category' | 'tag' | 'technique' | 'targetModel' | 'language') => uniqueValues(prompts, key);
+  const filtersActive = Boolean(
+    filter.category || filter.tag || filter.technique || filter.language || filter.favoritesOnly
+  );
+
+  const importStarters = () => {
+    const chosen = STARTER_PACKS.flatMap(pack => pack.prompts).filter(item => selectedStarter[item.id]);
+    if (!chosen.length) return;
+    const result = applyImport(prompts, versions, chosen.map(starterToInput), duplicateMode);
+    persist(result.prompts, result.versions);
+    setSelectedStarter({});
+    setLicenseOk(false);
+  };
 
   return (
     <div className="prompt-studio-library prompt-studio-grid">
       <div className="section-card">
-        <div className="page-header-actions" style={{ justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-          <div className="search-box" style={{ flex: 1 }}>
+        <div className="prompt-studio-list-toolbar">
+          <div className="search-box">
             <SearchIcon size={14} />
             <input
               value={filter.query}
@@ -260,154 +292,59 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
               aria-label={t.search}
             />
           </div>
-          <button type="button" className="btn-primary" onClick={createNew}>
-            <PlusIcon size={14} />
-            {t.newPrompt}
+          <button
+            type="button"
+            className={`btn-icon ${showFilters || filtersActive ? 'is-open' : ''}`}
+            onClick={() => setShowFilters(value => !value)}
+            aria-expanded={showFilters}
+            title={t.showFilters}
+            aria-label={t.showFilters}
+          >
+            <FilterIcon size={14} />
           </button>
         </div>
-        <div className="page-header-actions" style={{ justifyContent: 'flex-start', marginBottom: '0.75rem' }}>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => downloadTextFile('prompts.json', exportPromptsJson(prompts), 'application/json')}
-          >
-            <DownloadIcon size={14} />
-            {t.exportJson}
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => downloadTextFile('prompts.csv', exportPromptsCsv(prompts), 'text/csv')}
-          >
-            {t.exportCsv}
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => downloadTextFile('prompts.md', exportPromptsMarkdown(prompts), 'text/markdown')}
-          >
-            {t.exportMd}
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}>
-            <UploadIcon size={14} />
-            {t.importFile}
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json,.csv,.md,.markdown,text/csv,application/json,text/markdown"
-            hidden
-            onChange={async e => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (!file) return;
-              try {
-                const text = await file.text();
-                const incoming = parseImportFile(file.name, text);
-                const result = applyImport(prompts, versions, incoming, duplicateMode);
-                persist(result.prompts, result.versions);
-                if (result.skipped) setError(t.importDuplicates(result.skipped));
-              } catch (err) {
-                setError(err instanceof Error ? err.message : String(err));
-              }
-            }}
-          />
-          <select value={duplicateMode} onChange={e => setDuplicateMode(e.target.value === 'overwrite' ? 'overwrite' : 'skip')}>
-            <option value="skip">{t.skipDuplicates}</option>
-            <option value="overwrite">{t.overwriteDuplicates}</option>
-          </select>
-        </div>
-        <label className="prompt-studio-check">
-          <input
-            type="checkbox"
-            checked={studio.starterPacksEnabled}
-            onChange={e => {
-              const next = { ...studio, starterPacksEnabled: e.target.checked };
-              setStudio(next);
-              try {
-                savePromptStudioSettings(next);
-              } catch {
-                /* quota */
-              }
-            }}
-          />
-          {t.starterPacksToggle}
-        </label>
-        {studio.starterPacksEnabled ? (
-          <div className="prompt-studio-starters">
-            <h3 className="section-title">{t.starterPacks}</h3>
-            {STARTER_PACKS.map(pack => (
-              <div key={pack.id} className="prompt-studio-license">
-                <strong>{pack.title}</strong>
-                <p>{pack.license === 'cc0' ? t.licenseCc0 : t.licenseGpl}</p>
-                {pack.prompts.map(item => (
-                  <label key={item.id} className="prompt-studio-check">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(selectedStarter[item.id])}
-                      onChange={e => setSelectedStarter({ ...selectedStarter, [item.id]: e.target.checked })}
-                    />
-                    {item.title}
-                  </label>
-                ))}
-              </div>
-            ))}
+        <button type="button" className="btn-primary prompt-studio-list-new" onClick={createNew}>
+          <PlusIcon size={14} />
+          {t.newPrompt}
+        </button>
+        {showFilters && (
+          <div className="prompt-studio-filters">
+            <select value={filter.category} onChange={e => setFilter({ ...filter, category: e.target.value })} aria-label={t.filterCategory}>
+              <option value="">{t.filterAll}</option>
+              {selectOptions('category').map(value => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+            <select value={filter.tag} onChange={e => setFilter({ ...filter, tag: e.target.value })} aria-label={t.filterTag}>
+              <option value="">{t.filterAll}</option>
+              {selectOptions('tag').map(value => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+            <select value={filter.technique} onChange={e => setFilter({ ...filter, technique: e.target.value })} aria-label={t.filterTechnique}>
+              <option value="">{t.filterAll}</option>
+              {PROMPT_TECHNIQUES.map(value => (
+                <option key={value} value={value}>{techniqueLabel(value)}</option>
+              ))}
+            </select>
+            <select value={filter.language} onChange={e => setFilter({ ...filter, language: e.target.value })} aria-label={t.filterLanguage}>
+              <option value="">{t.filterAll}</option>
+              <option value="de">DE</option>
+              <option value="en">EN</option>
+            </select>
             <label className="prompt-studio-check">
-              <input type="checkbox" checked={licenseOk} onChange={e => setLicenseOk(e.target.checked)} />
-              {t.licenseAccept}
+              <input
+                type="checkbox"
+                checked={filter.favoritesOnly}
+                onChange={e => setFilter({ ...filter, favoritesOnly: e.target.checked })}
+              />
+              {t.filterFavorites}
             </label>
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={!licenseOk}
-              onClick={() => {
-                const chosen = STARTER_PACKS.flatMap(pack => pack.prompts).filter(item => selectedStarter[item.id]);
-                if (!chosen.length) return;
-                const result = applyImport(prompts, versions, chosen.map(starterToInput), duplicateMode);
-                persist(result.prompts, result.versions);
-                setSelectedStarter({});
-                setLicenseOk(false);
-              }}
-            >
-              {t.importSelected}
-            </button>
           </div>
-        ) : (
-          <p className="entry-meta">{t.starterPacksDisabled}</p>
         )}
-        <div className="prompt-studio-filters">
-          <select value={filter.category} onChange={e => setFilter({ ...filter, category: e.target.value })} aria-label={t.filterCategory}>
-            <option value="">{t.filterAll}</option>
-            {selectOptions('category').map(value => (
-              <option key={value} value={value}>{value}</option>
-            ))}
-          </select>
-          <select value={filter.tag} onChange={e => setFilter({ ...filter, tag: e.target.value })} aria-label={t.filterTag}>
-            <option value="">{t.filterAll}</option>
-            {selectOptions('tag').map(value => (
-              <option key={value} value={value}>{value}</option>
-            ))}
-          </select>
-          <select value={filter.technique} onChange={e => setFilter({ ...filter, technique: e.target.value })} aria-label={t.filterTechnique}>
-            <option value="">{t.filterAll}</option>
-            {PROMPT_TECHNIQUES.map(value => (
-              <option key={value} value={value}>{techniqueLabel(value)}</option>
-            ))}
-          </select>
-          <select value={filter.language} onChange={e => setFilter({ ...filter, language: e.target.value })} aria-label={t.filterLanguage}>
-            <option value="">{t.filterAll}</option>
-            <option value="de">DE</option>
-            <option value="en">EN</option>
-          </select>
-          <label className="prompt-studio-check">
-            <input
-              type="checkbox"
-              checked={filter.favoritesOnly}
-              onChange={e => setFilter({ ...filter, favoritesOnly: e.target.checked })}
-            />
-            {t.filterFavorites}
-          </label>
-        </div>
+        <button type="button" className="prompt-studio-link" onClick={() => setImportOpen(true)}>
+          {t.templatesImport}
+        </button>
         {visible.length === 0 ? (
           <p className="dictation-empty" style={{ padding: 0 }}>{t.emptyLibrary}</p>
         ) : (
@@ -433,142 +370,170 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
       </div>
 
       {selected ? (
-        <div className="section-card stack-form">
+        <div className="prompt-studio-editor">
           {error && <p className="prompt-studio-error" role="alert">{error}</p>}
-          <label>
-            {t.fieldTitle}
-            <input value={selected.title} onChange={e => patchSelected({ title: e.target.value })} />
-          </label>
-          <label>
-            {t.fieldDescription}
-            <input value={selected.description} onChange={e => patchSelected({ description: e.target.value })} />
-          </label>
-          <label>
-            {t.fieldContent}
-            <textarea rows={10} value={selected.content} onChange={e => patchSelected({ content: e.target.value })} />
-          </label>
-          <div className="prompt-studio-filters">
+          <div className="section-card stack-form">
+            <div className="prompt-studio-editor-head">
+              <label className="prompt-studio-title-field">
+                {t.fieldTitle}
+                <input value={selected.title} onChange={e => patchSelected({ title: e.target.value })} />
+              </label>
+              <div className="prompt-studio-iconbar">
+                <button type="button" className="btn-icon" onClick={duplicateSelected} title={t.duplicate} aria-label={t.duplicate}>
+                  <DuplicateIcon size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => toggleFavorite(selected)}
+                  title={selected.favorite ? t.unfavorite : t.favorite}
+                  aria-label={selected.favorite ? t.unfavorite : t.favorite}
+                >
+                  <StarIcon size={16} filled={selected.favorite} />
+                </button>
+                <button type="button" className="btn-icon" onClick={deleteSelected} title={t.delete} aria-label={t.delete}>
+                  <TrashIcon size={16} />
+                </button>
+              </div>
+            </div>
             <label>
-              {t.fieldTags}
-              <input
-                value={selected.tags.join(', ')}
-                onChange={e => patchSelected({ tags: tagsFromInput(e.target.value) })}
-              />
+              {t.fieldContent}
+              <textarea rows={12} value={selected.content} onChange={e => patchSelected({ content: e.target.value })} />
             </label>
-            <label>
-              {t.fieldCategory}
-              <input value={selected.category} onChange={e => patchSelected({ category: e.target.value })} />
-            </label>
-            <label>
-              {t.fieldLanguage}
-              <select
-                value={selected.language}
-                onChange={e => patchSelected({ language: e.target.value === 'en' ? 'en' : 'de' })}
-              >
-                <option value="de">DE</option>
-                <option value="en">EN</option>
-              </select>
-            </label>
-            <label>
-              {t.technique}
-              <select
-                value={selected.technique}
-                onChange={e =>
-                  patchSelected({ technique: isPromptTechnique(e.target.value) ? e.target.value : 'zero-shot' })
-                }
-              >
-                {PROMPT_TECHNIQUES.map(id => (
-                  <option key={id} value={id}>{techniqueLabel(id)}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label>
-            {t.targetModel}
-            <GeminiModelSelect
-              value={selected.targetModel || settings.geminiModel}
-              onChange={model => patchSelected({ targetModel: model })}
-              uiLanguage={uiLanguage}
-            />
-          </label>
-          <label>
-            {t.fieldLicense}
-            <input value={selected.licenseNote} onChange={e => patchSelected({ licenseNote: e.target.value })} />
-          </label>
-          <p className="entry-meta">
-            {t.fieldSource}: {selected.source === 'import' ? t.sourceImport : t.sourceOwn}
-          </p>
-          <label>
-            {t.changeNote}
-            <input
-              value={changeNote}
-              onChange={e => setChangeNote(e.target.value)}
-              placeholder={t.changeNotePlaceholder}
-            />
-          </label>
-          <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
-            <button type="button" className="btn-primary" onClick={saveSelected}>{t.save}</button>
-            <button type="button" className="btn-secondary" onClick={() => void copyContent()}>
-              <CopyIcon size={14} />
-              {copied ? t.copied : t.copyPrompt}
-            </button>
-            <button type="button" className="btn-secondary" onClick={duplicateSelected}>{t.duplicate}</button>
-            <button type="button" className="btn-secondary" onClick={() => toggleFavorite(selected)}>
-              {selected.favorite ? t.unfavorite : t.favorite}
-            </button>
-            <button type="button" className="btn-secondary" onClick={() => markLabel('draft')}>{t.setDraft}</button>
-            <button type="button" className="btn-secondary" onClick={() => markLabel('production')}>{t.setProduction}</button>
-            <button type="button" className="btn-secondary" onClick={deleteSelected}>
-              <TrashIcon size={14} />
-              {t.delete}
-            </button>
-          </div>
-          <p className="entry-meta">
-            {t.labelDraft}: {selected.labels.draft || '—'} · {t.labelProduction}: {selected.labels.production || '—'}
-          </p>
+            <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
+              <button type="button" className="btn-primary" onClick={saveSelected}>{t.save}</button>
+              <button type="button" className="btn-secondary" onClick={() => void copyContent()}>
+                <CopyIcon size={14} />
+                {copied ? t.copied : t.copyPrompt}
+              </button>
+            </div>
 
-          <h3 className="section-title">{t.versions}</h3>
-          {selectedVersions.length === 0 ? (
-            <p className="entry-meta">—</p>
-          ) : (
-            <ul className="prompt-studio-version-list">
-              {selectedVersions.map(version => (
-                <li key={version.id}>
-                  <span>
-                    v{version.version} · {version.changeNote || '—'} · {version.createdAt.slice(0, 16).replace('T', ' ')}
-                    {selected.labels.production === version.id ? ` · ${t.labelProduction}` : ''}
-                    {selected.labels.draft === version.id ? ` · ${t.labelDraft}` : ''}
-                  </span>
-                  <button type="button" className="btn-secondary" onClick={() => rollbackTo(version.id)}>
-                    {t.rollback}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+            <details className="prompt-studio-details">
+              <summary>{t.properties}</summary>
+              <label>
+                {t.fieldDescription}
+                <input value={selected.description} onChange={e => patchSelected({ description: e.target.value })} />
+              </label>
+              <div className="prompt-studio-filters">
+                <label>
+                  {t.fieldTags}
+                  <input
+                    value={selected.tags.join(', ')}
+                    onChange={e => patchSelected({ tags: tagsFromInput(e.target.value) })}
+                  />
+                </label>
+                <label>
+                  {t.fieldCategory}
+                  <input value={selected.category} onChange={e => patchSelected({ category: e.target.value })} />
+                </label>
+                <label>
+                  {t.fieldLanguage}
+                  <select
+                    value={selected.language}
+                    onChange={e => patchSelected({ language: e.target.value === 'en' ? 'en' : 'de' })}
+                  >
+                    <option value="de">DE</option>
+                    <option value="en">EN</option>
+                  </select>
+                </label>
+                <div className="prompt-studio-field">
+                  <label>
+                    <span className="prompt-studio-label-row">
+                      {t.technique}
+                      <PromptTechniqueHelp uiLanguage={uiLanguage} includeAuto={false} />
+                    </span>
+                    <select
+                      value={selected.technique}
+                      aria-label={t.technique}
+                      onChange={e =>
+                        patchSelected({ technique: isPromptTechnique(e.target.value) ? e.target.value : 'zero-shot' })
+                      }
+                    >
+                      {PROMPT_TECHNIQUES.map(id => (
+                        <option key={id} value={id} title={techniqueHintText(t, id)}>{techniqueLabel(id)}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+              <label>
+                {t.targetModel}
+                <GeminiModelSelect
+                  value={selected.targetModel || settings.geminiModel}
+                  onChange={model => patchSelected({ targetModel: model })}
+                  uiLanguage={uiLanguage}
+                />
+              </label>
+              <label>
+                {t.fieldLicense}
+                <input value={selected.licenseNote} onChange={e => patchSelected({ licenseNote: e.target.value })} />
+              </label>
+              <p className="entry-meta">
+                {t.fieldSource}: {selected.source === 'import' ? t.sourceImport : t.sourceOwn}
+              </p>
+              <label>
+                {t.changeNote}
+                <input
+                  value={changeNote}
+                  onChange={e => setChangeNote(e.target.value)}
+                  placeholder={t.changeNotePlaceholder}
+                />
+              </label>
+              <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
+                <button type="button" className="btn-secondary" onClick={() => markLabel('draft')}>{t.setDraft}</button>
+                <button type="button" className="btn-secondary" onClick={() => markLabel('production')}>{t.setProduction}</button>
+              </div>
+              <p className="entry-meta">
+                {t.labelDraft}: {selected.labels.draft || '—'} · {t.labelProduction}: {selected.labels.production || '—'}
+              </p>
+            </details>
 
-          <h3 className="section-title">{t.diff}</h3>
-          <div className="prompt-studio-filters">
-            <label>
-              {t.diffFrom}
-              <select value={diffFrom} onChange={e => setDiffFrom(e.target.value)}>
-                <option value="">—</option>
-                {selectedVersions.map(version => (
-                  <option key={version.id} value={version.id}>v{version.version}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t.diffTo}
-              <select value={diffTo} onChange={e => setDiffTo(e.target.value)}>
-                <option value="">—</option>
-                {selectedVersions.map(version => (
-                  <option key={version.id} value={version.id}>v{version.version}</option>
-                ))}
-              </select>
-            </label>
+            <details className="prompt-studio-details">
+              <summary>{t.history}</summary>
+              <h3 className="section-title">{t.versions}</h3>
+              {selectedVersions.length === 0 ? (
+                <p className="entry-meta">—</p>
+              ) : (
+                <ul className="prompt-studio-version-list">
+                  {selectedVersions.map(version => (
+                    <li key={version.id}>
+                      <span>
+                        v{version.version} · {version.changeNote || '—'} · {version.createdAt.slice(0, 16).replace('T', ' ')}
+                        {selected.labels.production === version.id ? ` · ${t.labelProduction}` : ''}
+                        {selected.labels.draft === version.id ? ` · ${t.labelDraft}` : ''}
+                      </span>
+                      <button type="button" className="btn-secondary" onClick={() => rollbackTo(version.id)}>
+                        {t.rollback}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <h3 className="section-title">{t.diff}</h3>
+              <div className="prompt-studio-filters">
+                <label>
+                  {t.diffFrom}
+                  <select value={diffFrom} onChange={e => setDiffFrom(e.target.value)}>
+                    <option value="">—</option>
+                    {selectedVersions.map(version => (
+                      <option key={version.id} value={version.id}>v{version.version}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t.diffTo}
+                  <select value={diffTo} onChange={e => setDiffTo(e.target.value)}>
+                    <option value="">—</option>
+                    {selectedVersions.map(version => (
+                      <option key={version.id} value={version.id}>v{version.version}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <PromptVersionDiff lines={diff} />
+            </details>
           </div>
-          <PromptVersionDiff lines={diff} />
+
           <PromptPlayground
             uiLanguage={uiLanguage}
             settings={settings}
@@ -585,12 +550,139 @@ export const PromptLibraryPanel: React.FC<PromptLibraryPanelProps> = ({
               } catch {
                 setError(translations[uiLanguage].common.storageFull);
               }
+              onOpenTests?.();
             }}
           />
         </div>
       ) : (
         <div className="section-card prompt-studio-empty">
           <p className="dictation-empty" style={{ padding: 0 }}>{t.noSelection}</p>
+        </div>
+      )}
+
+      {importOpen && (
+        <div className="modal-overlay" onClick={() => setImportOpen(false)}>
+          <div
+            className="modal-content modal-content-wide"
+            ref={importDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="prompt-import-title"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 className="modal-title" id="prompt-import-title">{t.templatesImport}</h2>
+              <button type="button" className="btn-icon" onClick={() => setImportOpen(false)} aria-label={t.close}>
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div className="stack-form">
+              <div className="page-header-actions" style={{ justifyContent: 'flex-start' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => downloadTextFile('prompts.json', exportPromptsJson(prompts), 'application/json')}
+                >
+                  <DownloadIcon size={14} />
+                  {t.exportJson}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => downloadTextFile('prompts.csv', exportPromptsCsv(prompts), 'text/csv')}
+                >
+                  {t.exportCsv}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => downloadTextFile('prompts.md', exportPromptsMarkdown(prompts), 'text/markdown')}
+                >
+                  {t.exportMd}
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()}>
+                  <UploadIcon size={14} />
+                  {t.importFile}
+                </button>
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json,.csv,.md,.markdown,text/csv,application/json,text/markdown"
+                hidden
+                onChange={async e => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    const text = await file.text();
+                    const incoming = parseImportFile(file.name, text);
+                    const result = applyImport(prompts, versions, incoming, duplicateMode);
+                    persist(result.prompts, result.versions);
+                    if (result.skipped) setError(t.importDuplicates(result.skipped));
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              />
+              <select
+                aria-label={t.skipDuplicates}
+                value={duplicateMode}
+                onChange={e => setDuplicateMode(e.target.value === 'overwrite' ? 'overwrite' : 'skip')}
+              >
+                <option value="skip">{t.skipDuplicates}</option>
+                <option value="overwrite">{t.overwriteDuplicates}</option>
+              </select>
+              <label className="prompt-studio-check">
+                <input
+                  type="checkbox"
+                  checked={studio.starterPacksEnabled}
+                  onChange={e => {
+                    const next = { ...studio, starterPacksEnabled: e.target.checked };
+                    setStudio(next);
+                    try {
+                      savePromptStudioSettings(next);
+                    } catch {
+                      /* quota */
+                    }
+                  }}
+                />
+                {t.starterPacksToggle}
+              </label>
+              {studio.starterPacksEnabled ? (
+                <div className="prompt-studio-starters">
+                  <h3 className="section-title">{t.starterPacks}</h3>
+                  {STARTER_PACKS.map(pack => (
+                    <details key={pack.id} className="prompt-studio-details">
+                      <summary>{pack.title}</summary>
+                      <div className="prompt-studio-license">
+                        <p>{pack.license === 'cc0' ? t.licenseCc0 : t.licenseGpl}</p>
+                        {pack.prompts.map(item => (
+                          <label key={item.id} className="prompt-studio-check">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedStarter[item.id])}
+                              onChange={e => setSelectedStarter({ ...selectedStarter, [item.id]: e.target.checked })}
+                            />
+                            {item.title}
+                          </label>
+                        ))}
+                      </div>
+                    </details>
+                  ))}
+                  <label className="prompt-studio-check">
+                    <input type="checkbox" checked={licenseOk} onChange={e => setLicenseOk(e.target.checked)} />
+                    {t.licenseAccept}
+                  </label>
+                  <button type="button" className="btn-secondary" disabled={!licenseOk} onClick={importStarters}>
+                    {t.importSelected}
+                  </button>
+                </div>
+              ) : (
+                <p className="entry-meta">{t.starterPacksDisabled}</p>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

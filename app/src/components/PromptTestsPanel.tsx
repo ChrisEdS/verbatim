@@ -8,12 +8,12 @@ import {
   savePromptTests
 } from '../services/promptLibrary';
 import { createTestCase, runPlayground } from '../services/promptPlayground';
+import { extractVariables } from '../services/promptWriter';
 import {
   DEFAULT_TOKEN_LIMIT,
   loadPromptStudioSettings,
   savePromptStudioSettings
 } from '../services/promptStudio';
-import { PromptPlayground } from './PromptPlayground';
 import { addTokenUsage, EMPTY_TOKEN_USAGE, GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
 
 interface PromptTestsPanelProps {
@@ -21,11 +21,24 @@ interface PromptTestsPanelProps {
   settings: AppSettings;
 }
 
+function summarizeInputs(inputs: Record<string, string>): string {
+  const parts = Object.entries(inputs)
+    .filter(([, value]) => value.trim())
+    .map(([key, value]) => `${key}: ${value.replace(/\s+/g, ' ').slice(0, 32)}`);
+  return parts.length ? parts.join(' · ') : '—';
+}
+
+function truncate(value: string | undefined, max = 72): string {
+  const text = (value || '').replace(/\s+/g, ' ').trim();
+  if (!text) return '—';
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
 export const PromptTestsPanel: React.FC<PromptTestsPanelProps> = ({ uiLanguage, settings }) => {
   const t = translations[uiLanguage].promptStudio;
   const [prompts] = useState<LibraryPrompt[]>(() => loadPromptLibrary());
   const [tests, setTests] = useState<PromptTestCase[]>(() => loadPromptTests());
-  const [selectedId, setSelectedId] = useState<string | null>(tests[0]?.id || null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [promptId, setPromptId] = useState(prompts[0]?.id || '');
   const [studio, setStudio] = useState(() => loadPromptStudioSettings());
   const [runUsage, setRunUsage] = useState<TokenUsage>(EMPTY_TOKEN_USAGE);
@@ -33,11 +46,12 @@ export const PromptTestsPanel: React.FC<PromptTestsPanelProps> = ({ uiLanguage, 
   const [busy, setBusy] = useState(false);
   const [outputs, setOutputs] = useState<Record<string, string>>({});
 
-  const selected = tests.find(item => item.id === selectedId) || null;
   const activePrompt = useMemo(
-    () => prompts.find(item => item.id === (selected?.promptId || promptId)) || prompts[0] || null,
-    [prompts, selected, promptId]
+    () => prompts.find(item => item.id === promptId) || prompts[0] || null,
+    [prompts, promptId]
   );
+  const visibleTests = tests.filter(item => !item.promptId || item.promptId === (activePrompt?.id || promptId));
+  const selected = visibleTests.find(item => item.id === selectedId) || null;
 
   const persistTests = (next: PromptTestCase[]) => {
     setTests(next);
@@ -77,18 +91,7 @@ export const PromptTestsPanel: React.FC<PromptTestsPanelProps> = ({ uiLanguage, 
     if (!selected) return;
     const next = tests.filter(item => item.id !== selected.id);
     persistTests(next);
-    setSelectedId(next[0]?.id || null);
-  };
-
-  const saveFromPlayground = (inputs: Record<string, string>, output: string) => {
-    const created = createTestCase({
-      promptId: activePrompt?.id,
-      name: `${activePrompt?.title || t.newTestCase}`,
-      inputs,
-      expected: output
-    });
-    persistTests([created, ...tests]);
-    setSelectedId(created.id);
+    setSelectedId(next.find(item => !item.promptId || item.promptId === activePrompt?.id)?.id || null);
   };
 
   const runAll = async () => {
@@ -98,7 +101,7 @@ export const PromptTestsPanel: React.FC<PromptTestsPanelProps> = ({ uiLanguage, 
     let used = EMPTY_TOKEN_USAGE;
     const nextOutputs: Record<string, string> = {};
     try {
-      for (const test of tests.filter(item => !item.promptId || item.promptId === activePrompt.id)) {
+      for (const test of visibleTests) {
         const result = await runPlayground({
           template: activePrompt.content,
           inputs: test.inputs,
@@ -128,101 +131,147 @@ export const PromptTestsPanel: React.FC<PromptTestsPanelProps> = ({ uiLanguage, 
     }
   };
 
+  const variableNames = Array.from(new Set([
+    ...(activePrompt ? extractVariables(activePrompt.content) : []),
+    ...Object.keys(selected?.inputs || {})
+  ]));
+
   return (
-    <div className="prompt-studio-tests prompt-studio-grid">
+    <div className="prompt-studio-tests stack-form">
       <div className="section-card stack-form">
-        <div className="page-header-actions" style={{ justifyContent: 'space-between' }}>
-          <button type="button" className="btn-primary" onClick={addCase}>
-            <PlusIcon size={14} />
-            {t.newTestCase}
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => void runAll()} disabled={busy || !tests.length}>
-            {busy ? t.running : t.run}
-          </button>
+        <div className="prompt-studio-tests-toolbar">
+          <label className="prompt-studio-prompt-picker">
+            {t.promptPicker}
+            <select
+              value={activePrompt?.id || ''}
+              onChange={e => {
+                setPromptId(e.target.value);
+                setSelectedId(null);
+              }}
+            >
+              {prompts.length === 0 ? (
+                <option value="">{t.noSelection}</option>
+              ) : (
+                prompts.map(prompt => (
+                  <option key={prompt.id} value={prompt.id}>{prompt.title || t.untitled}</option>
+                ))
+              )}
+            </select>
+          </label>
+          <div className="page-header-actions" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn-secondary" onClick={addCase} disabled={!activePrompt}>
+              <PlusIcon size={14} />
+              {t.newTestCase}
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => void runAll()}
+              disabled={busy || !visibleTests.length || !activePrompt}
+            >
+              {busy ? t.running : t.runAll}
+            </button>
+          </div>
         </div>
-        <label>
-          {t.tokenLimit}
-          <input
-            type="number"
-            min={100}
-            value={studio.tokenLimitPerRun}
-            onChange={e => persistLimit(Math.max(100, Number(e.target.value) || DEFAULT_TOKEN_LIMIT))}
-          />
-        </label>
         <p className="entry-meta">
           {t.tokenUsage}: {runUsage.totalTokens}
           {runUsage.estimated ? ` (${t.tokenEstimated})` : ''}
         </p>
+        <details className="prompt-studio-details prompt-studio-details-compact">
+          <summary>{t.testSettings}</summary>
+          <label>
+            {t.tokenLimit}
+            <input
+              type="number"
+              min={100}
+              value={studio.tokenLimitPerRun}
+              onChange={e => persistLimit(Math.max(100, Number(e.target.value) || DEFAULT_TOKEN_LIMIT))}
+            />
+          </label>
+        </details>
         {runError && <p className="prompt-studio-error" role="alert">{runError}</p>}
-        {tests.length === 0 ? (
+        {visibleTests.length === 0 ? (
           <p className="dictation-empty" style={{ padding: 0 }}>{t.emptyTests}</p>
         ) : (
-          <div className="prompt-studio-list">
-            {tests.map(test => (
-              <button
-                key={test.id}
-                type="button"
-                className={`prompt-studio-list-item ${test.id === selectedId ? 'active' : ''}`}
-                onClick={() => setSelectedId(test.id)}
-              >
-                <strong>{test.name}</strong>
-                <span>{test.promptId || '—'}</span>
-              </button>
-            ))}
+          <div className="prompt-studio-table-wrap">
+            <table className="prompt-studio-table">
+              <thead>
+                <tr>
+                  <th>{t.testName}</th>
+                  <th>{t.testInputs}</th>
+                  <th>{t.testExpected}</th>
+                  <th>{t.lastOutput}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleTests.map(test => (
+                  <tr
+                    key={test.id}
+                    className={test.id === selectedId ? 'active' : ''}
+                    tabIndex={0}
+                    onClick={() => setSelectedId(test.id)}
+                    onKeyDown={event => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setSelectedId(test.id);
+                      }
+                    }}
+                  >
+                    <td>{test.name || t.untitled}</td>
+                    <td>{summarizeInputs(test.inputs)}</td>
+                    <td>{truncate(test.expected)}</td>
+                    <td>{truncate(outputs[test.id])}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
 
-      <div className="stack-form">
-        {selected ? (
-          <div className="section-card stack-form">
-            <label>
-              {t.testName}
-              <input value={selected.name} onChange={e => patchSelected({ name: e.target.value })} />
-            </label>
-            <label>
-              {t.filterAll}
-              <select
-                value={selected.promptId || promptId}
-                onChange={e => {
-                  setPromptId(e.target.value);
-                  patchSelected({ promptId: e.target.value });
-                }}
-              >
-                {prompts.map(prompt => (
-                  <option key={prompt.id} value={prompt.id}>{prompt.title || t.untitled}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t.testExpected}
-              <textarea
-                rows={4}
-                value={selected.expected || ''}
-                onChange={e => patchSelected({ expected: e.target.value })}
-              />
-            </label>
-            <button type="button" className="btn-secondary" onClick={removeSelected}>
-              <TrashIcon size={14} />
-              {t.delete}
-            </button>
-            {outputs[selected.id] && (
-              <pre className="prompt-studio-result">{outputs[selected.id]}</pre>
+      {selected && (
+        <div className="section-card stack-form">
+          <label>
+            {t.testName}
+            <input value={selected.name} onChange={e => patchSelected({ name: e.target.value })} />
+          </label>
+          <div className="stack-form">
+            <h3 className="section-title">{t.testInputs}</h3>
+            {variableNames.length === 0 ? (
+              <p className="entry-meta">—</p>
+            ) : (
+              variableNames.map(name => (
+                <label key={name}>
+                  {`{{${name}}}`}
+                  <textarea
+                    rows={2}
+                    value={selected.inputs[name] || ''}
+                    onChange={e => patchSelected({ inputs: { ...selected.inputs, [name]: e.target.value } })}
+                  />
+                </label>
+              ))
             )}
           </div>
-        ) : (
-          <div className="section-card prompt-studio-empty">
-            <p className="dictation-empty" style={{ padding: 0 }}>{t.emptyTests}</p>
-          </div>
-        )}
-        <PromptPlayground
-          uiLanguage={uiLanguage}
-          settings={settings}
-          prompt={activePrompt}
-          initialInputs={selected?.inputs}
-          onSaveAsTest={saveFromPlayground}
-        />
-      </div>
+          <label>
+            {t.testExpected}
+            <textarea
+              rows={4}
+              value={selected.expected || ''}
+              onChange={e => patchSelected({ expected: e.target.value })}
+            />
+          </label>
+          {outputs[selected.id] && (
+            <>
+              <h3 className="section-title">{t.lastOutput}</h3>
+              <pre className="prompt-studio-result">{outputs[selected.id]}</pre>
+            </>
+          )}
+          <button type="button" className="btn-secondary" onClick={removeSelected}>
+            <TrashIcon size={14} />
+            {t.delete}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

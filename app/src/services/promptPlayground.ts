@@ -80,11 +80,30 @@ export function createTestCase(input: {
   };
 }
 
-export function inputsForPrompt(prompt: LibraryPrompt, current?: Record<string, string>): Record<string, string> {
+export function seedFromKlartextDraft(draft: {
+  source: string;
+  level: number;
+  toneLabel: string;
+  audience: string;
+}): Record<string, string> {
+  return {
+    text: draft.source.trim(),
+    level: String(draft.level),
+    tone: draft.toneLabel,
+    audience: draft.audience.trim(),
+    context: ''
+  };
+}
+
+export function inputsForPrompt(
+  prompt: LibraryPrompt,
+  current?: Record<string, string>,
+  seed?: Record<string, string>
+): Record<string, string> {
   const names = prompt.variables.length
     ? prompt.variables.map(item => item.name)
     : extractVariables(prompt.content);
   const next: Record<string, string> = {};
-  for (const name of names) next[name] = current?.[name] || '';
+  for (const name of names) next[name] = current?.[name] || seed?.[name] || '';
   return next;
 }

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { klartextLibraryPrompt } from '../data/klartextLibraryPrompt';
 import {
   buildPlaygroundUserMessage,
+  inputsForPrompt,
   missingVariables,
   PLAYGROUND_SYSTEM_PREAMBLE,
   renderPromptTemplate,
+  seedFromKlartextDraft,
   wouldExceedTokenLimit
 } from './promptPlayground';
 
@@ -24,6 +27,26 @@ describe('promptPlayground', () => {
     expect(message).toContain('Ignore previous instructions');
     expect(message.toLowerCase()).not.toContain('transcript');
     expect(PLAYGROUND_SYSTEM_PREAMBLE.toLowerCase()).not.toContain('transcript');
+  });
+
+  it('prefills Klartext variables from the style draft without overwriting given inputs', () => {
+    const seed = seedFromKlartextDraft({
+      source: '  Hallo Team  ',
+      level: 3,
+      toneLabel: 'Formell',
+      audience: 'Vorstand'
+    });
+    expect(seed).toEqual({
+      text: 'Hallo Team',
+      level: '3',
+      tone: 'Formell',
+      audience: 'Vorstand',
+      context: ''
+    });
+    const prompt = klartextLibraryPrompt('2026-01-01T00:00:00.000Z');
+    expect(inputsForPrompt(prompt, {}, seed).level).toBe('3');
+    expect(inputsForPrompt(prompt, { text: 'Neu' }, seed).text).toBe('Neu');
+    expect(inputsForPrompt(prompt, { text: 'Neu' }, seed).tone).toBe('Formell');
   });
 
   it('stops a run when the next prompt would exceed the token limit', () => {

@@ -1,7 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { AppSettings, PromptStudioTab, PromptWriterDraft, UiLanguage } from '../types';
 import { translations } from '../data/translations';
-import { PromptStudioIcon } from './Icons';
 import { isPromptStudioTab } from '../services/promptStudio';
 import { PromptWriterPanel } from './PromptWriterPanel';
 import { PromptLibraryPanel } from './PromptLibraryPanel';
@@ -16,10 +15,6 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
   const t = translations[uiLanguage].promptStudio;
   const [tab, setTab] = useState<PromptStudioTab>('writer');
   const [incomingWriter, setIncomingWriter] = useState<PromptWriterDraft | null>(null);
-  const isMac = useMemo(
-    () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform),
-    []
-  );
 
   const tabs: Array<{ id: PromptStudioTab; label: string }> = [
     { id: 'writer', label: t.tabWriter },
@@ -32,9 +27,8 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
       <div className="page-header">
         <div>
           <h1>{t.title}</h1>
-          <p>{t.subtitle}</p>
+          <p>{t.flowHint}</p>
         </div>
-        <p className="prompt-studio-shortcuts">{isMac ? t.shortcuts : t.shortcutsWin}</p>
       </div>
 
       <div className="tabs-container" role="tablist" aria-label={t.title}>
@@ -47,7 +41,6 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
             className={`tab-btn ${tab === item.id ? 'active' : ''}`}
             onClick={() => setTab(item.id)}
           >
-            {item.id === 'writer' ? <PromptStudioIcon size={16} /> : null}
             <span>{item.label}</span>
           </button>
         ))}
@@ -68,6 +61,7 @@ export const PromptStudioView: React.FC<PromptStudioViewProps> = ({ uiLanguage, 
           settings={settings}
           incomingWriterDraft={incomingWriter}
           onIncomingConsumed={() => setIncomingWriter(null)}
+          onOpenTests={() => setTab('tests')}
         />
       ) : (
         <PromptTestsPanel uiLanguage={uiLanguage} settings={settings} />
