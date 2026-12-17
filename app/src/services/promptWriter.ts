@@ -128,6 +128,7 @@ export async function runPromptWriter(opts: {
   draft: PromptWriterDraft;
   apiKey?: string;
   model?: string;
+  temperature?: number;
 }): Promise<{ result: PromptWriterResult; usage: TokenUsage }> {
   const task = opts.draft.task.trim();
   if (!task) {
@@ -142,7 +143,7 @@ export async function runPromptWriter(opts: {
     model: opts.model || opts.draft.targetModel || undefined,
     systemInstruction: WRITER_SYSTEM_PROMPT,
     userText: buildWriterUserPayload(opts.draft),
-    temperature: 0.2
+    temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.2
   });
 
   return { result: parseWriterResult(generated.data), usage: generated.usage };

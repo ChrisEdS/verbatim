@@ -6,6 +6,8 @@ import { GeminiModelSelect } from './GeminiModelSelect';
 import { GeminiError, shortGeminiError, TokenUsage } from '../services/gemini';
 import { loadWriterDraft, saveWriterDraft } from '../services/promptStudio';
 import { runPromptWriter } from '../services/promptWriter';
+import { DEFAULT_VARIANT_COUNT, EloRanking, runVariantElo } from '../services/promptElo';
+import { loadPromptTests } from '../services/promptLibrary';
 
 interface PromptWriterPanelProps {
   uiLanguage: UiLanguage;
@@ -34,6 +36,8 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [usage, setUsage] = useState<TokenUsage | null>(null);
+  const [variantCount, setVariantCount] = useState(DEFAULT_VARIANT_COUNT);
+  const [ranking, setRanking] = useState<EloRanking | null>(null);
   const saveTimer = useRef<number | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -94,6 +98,44 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
       const code = err instanceof Error ? err.message : String(err);
       if (code === 'needTask') setError(t.needTask);
       else if (code === 'needExisting') setError(t.needExisting);
+      else {
+        setError(
+          shortGeminiError(err instanceof GeminiError || err instanceof Error ? err.message : String(err), uiLanguage)
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runVariants = async () => {
+    if (busy) return;
+    if (!draft.task.trim()) {
+      setError(t.needTask);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await runVariantElo({
+        draft,
+        count: variantCount,
+        tests: loadPromptTests(),
+        apiKey: settings.geminiApiKey,
+        model: draft.targetModel || settings.geminiModel
+      });
+      setRanking(result);
+      setUsage(result.usage);
+      if (result.variants[0]) persist({ ...draft, result: { ...(draft.result || {
+        prompt: result.variants[0].prompt,
+        techniques: result.variants[0].techniques,
+        variables: [],
+        assumptions: [],
+        weaknesses: []
+      }), prompt: result.variants[0].prompt, techniques: result.variants[0].techniques } }, true);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : String(err);
+      if (code === 'tokenLimitReached') setError(t.tokenLimitReached);
       else {
         setError(
           shortGeminiError(err instanceof GeminiError || err instanceof Error ? err.message : String(err), uiLanguage)
@@ -261,6 +303,20 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
               {saved ? t.saved : t.saveToLibrary}
             </button>
           )}
+          <label className="prompt-studio-check">
+            {t.variantCount}
+            <input
+              type="number"
+              min={2}
+              max={8}
+              value={variantCount}
+              onChange={e => setVariantCount(Math.min(8, Math.max(2, Number(e.target.value) || DEFAULT_VARIANT_COUNT)))}
+              style={{ width: '4rem' }}
+            />
+          </label>
+          <button type="button" className="btn-secondary" onClick={() => void runVariants()} disabled={busy}>
+            {t.variants}
+          </button>
         </div>
       </div>
 
@@ -315,6 +371,30 @@ export const PromptWriterPanel: React.FC<PromptWriterPanelProps> = ({
               <ul>
                 {draft.result.weaknesses.map(item => (
                   <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {ranking && (
+            <>
+              <h3 className="section-title">{t.ranking}</h3>
+              <p className="entry-meta">
+                {t.tokenUsage}: {ranking.usage.totalTokens}
+                {ranking.usage.estimated ? ` (${t.tokenEstimated})` : ''}
+              </p>
+              <ol>
+                {ranking.variants.map(item => (
+                  <li key={item.id}>
+                    {item.id} · {t.elo} {Math.round(item.rating)} · {item.wins}/{item.losses}/{item.ties}
+                  </li>
+                ))}
+              </ol>
+              <ul>
+                {ranking.matches.map(match => (
+                  <li key={`${match.a}-${match.b}`}>
+                    {match.a} vs {match.b}: {match.winner === 'tie' ? t.judgeTie : `${t.judgeWinner} ${match.winner}`} — {match.reason}
+                  </li>
                 ))}
               </ul>
             </>
