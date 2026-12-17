@@ -14,8 +14,14 @@ The app lives in `app/` (React 18, TypeScript, Vite).
 - Optional: Trello board from to-dos (your own API key/token)
 - Salesforce: local note to copy — **no** Salesforce integration
 - UI in German/English, dark/light
+- Prompt Studio: write structured prompts, keep a local versioned library, run a playground, and score variants
 
 AI runs through the **local Gemini CLI** (dev/preview server) or optionally a Gemini API key (`x-goog-api-key`). OpenAI and Anthropic keys are no longer available in Settings.
+
+
+## Prompt Studio
+
+See [docs/prompt-studio.md](docs/prompt-studio.md) for Writer, Library, Tests, storage keys, licenses, and open points.
 
 ## Screenshots
 
@@ -80,7 +86,7 @@ CI (`.github/workflows/ci.yml`): `npm ci`, tests, `tsc --noEmit`, lint.
 ## Privacy
 
 - **Consent before the microphone:** Live recording and dictation start only after a confirmed checkbox. Recording non-public conversations without consent can be a criminal offence under **§ 201 StGB**. A global consent flag can be stored in Settings.
-- **Local:** Call metadata and transcripts in `localStorage`; **audio in IndexedDB**. Both are unencrypted in the browser, not in a cloud belonging to this repo.
+- **Local:** Call metadata and transcripts in `localStorage`; **audio in IndexedDB**. Prompt Studio prompts, versions, and test cases are also local (`call_summarizer_prompt_*`). Both are unencrypted in the browser, not in a cloud belonging to this repo. Prompt Studio does not attach call recordings or transcripts.
 - **Google Gemini:** Audio and transcripts are sent for analysis to the local Gemini CLI or (if set) to the Google Generative Language API. There is **no** technical guarantee that Google will not use the data for model training — see the provider terms.
 - **Upload limit:** about **15 MB** per file (browser/Base64 path).
 - **Deletion:** individual calls or all local data in Settings; optionally remove audio after transcription.
