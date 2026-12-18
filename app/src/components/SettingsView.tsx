@@ -5,6 +5,7 @@ import { translations, UiLanguage } from '../data/translations';
 import { GeminiCliStatus, getGeminiCliStatus } from '../services/gemini';
 import { trelloAuthorizeUrl } from '../services/trello';
 import { GeminiModelSelect } from './GeminiModelSelect';
+import { DesktopUpdates } from './DesktopUpdates';
 import {
   AI_PROVIDER_IDS,
   normalizeAiProvider,
@@ -413,7 +414,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Local Storage & GitHub Sync Card */}
+        <DesktopUpdates uiLanguage={uiLanguage} />
+
         <div className="section-card" style={{ borderLeft: '4px solid var(--accent)', padding: '0.75rem 1rem', marginBottom: 0 }}>
           <h3 className="section-title" style={{ fontSize: '0.95rem', marginBottom: '0.5rem' }}>
             <MonitorIcon size={16} style={{ color: 'var(--accent)' }} />
@@ -423,23 +425,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.8rem' }}>
             <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{t.desktopText}</p>
             <p style={{ margin: 0, color: 'var(--text-secondary)' }}>{t.privacyNote}</p>
-
-            <details style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
-              <summary style={{ fontWeight: 600, color: 'var(--text-primary)', outline: 'none' }}>💻 Wie wird die App nativ gestartet?</summary>
-              <ul style={{ margin: '0.3rem 0 0 1.2rem', padding: 0, fontSize: '0.75rem', lineHeight: 1.4 }}>
-                <li><strong>macOS:</strong> <code>app/Start-Verbatim.command</code> ausführen.</li>
-                <li><strong>PWA:</strong> Im Browser auf „App installieren“ klicken.</li>
-                <li><strong>Electron:</strong> <code>npx electron .</code> im Ordner <code>app</code> ausführen.</li>
-              </ul>
-            </details>
-
-            <details style={{ cursor: 'pointer', color: 'var(--text-secondary)' }}>
-              <summary style={{ fontWeight: 600, color: 'var(--text-primary)', outline: 'none' }}>🐙 GitHub Upload Anleitung</summary>
-              <div style={{ padding: '0.4rem', background: 'var(--bg-tertiary)', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', marginTop: '0.3rem' }}>
-                <strong>1. GitHub Desktop:</strong> Add Local Repository &rarr; <code>verbatim</code> &rarr; Publish.<br/>
-                <strong>2. Terminal:</strong> <code>git add . && git commit -m "Init" && git push origin main</code>
-              </div>
-            </details>
           </div>
         </div>
 

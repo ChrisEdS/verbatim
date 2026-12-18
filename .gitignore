@@ -1,6 +1,9 @@
 node_modules/
 app/node_modules/
 app/dist/
+desktop/node_modules/
+desktop/bundle/
+desktop/dist/
 .DS_Store
 **/.DS_Store
 *.log

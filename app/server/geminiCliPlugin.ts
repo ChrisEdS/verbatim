@@ -2,7 +2,6 @@ import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
@@ -15,7 +14,6 @@ const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const FALLBACK_MODELS = GEMINI_CLI_MODELS.map(model => model.id);
 const MAX_BODY_BYTES = MAX_JSON_BODY_BYTES;
 const MAX_PROMPT_CHARS = 120_000;
-const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 type GenerateBody = {
   prompt?: string;
@@ -36,8 +34,12 @@ function enqueueCli<T>(work: () => Promise<T>): Promise<T> {
   return run;
 }
 
+export function geminiCliMiddleware() {
+  return createHandler();
+}
+
 export function geminiCliPlugin(): Plugin {
-  const handler = createHandler();
+  const handler = geminiCliMiddleware();
   return {
     name: 'gemini-cli-bridge',
     configureServer(server) {
@@ -205,7 +207,7 @@ function spawnGeminiOnce(
       bin,
       args,
       {
-        cwd: APP_ROOT,
+        cwd: process.env.VERBATIM_CLI_CWD || os.homedir(),
         env: {
           ...process.env,
           CI: 'true',

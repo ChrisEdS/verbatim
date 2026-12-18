@@ -57,22 +57,23 @@ Then open **http://127.0.0.1:3000** (Vite host `127.0.0.1`, port `3000`).
 
 Without `npm run dev` or `npm run preview`, the local bridges (`/api/gemini`, `/api/llm`) are missing. A plain static server on `dist/` is not enough for Gemini CLI, Anthropic, or a local model.
 
-### Desktop starter
+Mac, Windows, and Linux builds are on [GitHub Releases](https://github.com/ChrisEdS/verbatim/releases). The desktop app serves the UI and the local API bridges at **http://127.0.0.1:4318**.
 
-- **macOS:** `app/Start-Verbatim.command` (double-click) starts `npm run dev` and opens the app.
-- **Windows:** `app/Start-Verbatim.bat`
-
-If macOS blocks the script: right-click → Open, or choose “Open Anyway” in Privacy & Security.
-
-### Electron (optional)
-
-Not a bundled desktop product. After `npm run build` in the `app` folder:
+An unsigned Mac download sometimes needs this once:
 
 ```bash
-npx electron electron-main.cjs
+xattr -dr com.apple.quarantine /Applications/Verbatim.app
 ```
 
-Loads `app/dist/index.html`. The CLI bridge is **not** active in this mode — keep using the dev or preview server for Gemini CLI.
+Tag `v*` (for example `v1.0.0`) to build and publish via `.github/workflows/desktop.yml`. Details: [desktop/README.md](desktop/README.md).
+
+### Desktop starter (dev)
+
+- **macOS:** `app/Start-Verbatim.command` (double-click) starts `npm run dev` and opens the browser.
+- **Windows:** `app/Start-Verbatim.bat`
+- **Electron from the repo:** `cd desktop && npm start`
+
+If macOS blocks the script: right-click → Open, or choose “Open Anyway” in Privacy & Security.
 
 ## Scripts (`app/`)
 
@@ -84,7 +85,8 @@ Loads `app/dist/index.html`. The CLI bridge is **not** active in this mode — k
 | `npm test` | Vitest |
 | `npm run lint` | ESLint (`src` and `server`) |
 
-CI (`.github/workflows/ci.yml`): `npm ci`, tests, `tsc --noEmit`, lint.
+CI (`.github/workflows/ci.yml`): `npm ci`, tests, `tsc --noEmit`, lint.  
+Desktop releases (`.github/workflows/desktop.yml`): tag `v*` builds Mac, Windows, and Linux and publishes a GitHub Release.
 
 ## Privacy
 

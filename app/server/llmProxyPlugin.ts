@@ -29,8 +29,12 @@ type TranscribeBody = {
   language?: 'de' | 'en';
 };
 
+export function llmProxyMiddleware() {
+  return createHandler();
+}
+
 export function llmProxyPlugin(): Plugin {
-  const handler = createHandler();
+  const handler = llmProxyMiddleware();
   return {
     name: 'llm-proxy',
     configureServer(server) {

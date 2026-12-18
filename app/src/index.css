@@ -203,6 +203,18 @@ code {
   overflow: hidden;
 }
 
+html[data-frame='mac'] .navbar-inner {
+  padding-top: 2.5rem;
+  -webkit-app-region: drag;
+}
+
+html[data-frame='mac'] .navbar button,
+html[data-frame='mac'] .navbar a,
+html[data-frame='mac'] .navbar input,
+html[data-frame='mac'] .navbar select {
+  -webkit-app-region: no-drag;
+}
+
 .navbar-inner {
   max-width: none;
   margin: 0;
