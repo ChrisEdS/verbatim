@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGeminiCliArgs, geminiApprovalMode, isYoloDisabledError } from './geminiCliArgs';
+import { buildGeminiCliArgs, geminiApprovalMode, isYoloDisabledError, verbatimToolPolicy } from './geminiCliArgs';
 
 describe('gemini CLI args', () => {
   it('uses read-only plan mode for text-only prompts and never YOLO', () => {
@@ -16,6 +16,24 @@ describe('gemini CLI args', () => {
     expect(args).toContain('auto_edit');
     expect(args).toContain('--include-directories');
     expect(args).not.toContain('yolo');
+  });
+
+  it('attaches a tool policy when one is provided', () => {
+    const args = buildGeminiCliArgs('gemini-3.1-flash-lite', 'Rewrite this.', {
+      policyPath: '/tmp/job/tools.toml'
+    });
+    expect(args).toContain('--policy');
+    expect(args).toContain('/tmp/job/tools.toml');
+  });
+
+  it('denies web search for text, and keeps file reads for recordings', () => {
+    const text = verbatimToolPolicy(false);
+    expect(text).toContain('toolName = "google_web_search"');
+    expect(text).toContain('toolName = "read_file"');
+    expect(text).not.toContain('toolName = "*"');
+    const recording = verbatimToolPolicy(true);
+    expect(recording).toContain('google_web_search');
+    expect(recording).not.toContain('read_file');
   });
 
   it('detects a disabled YOLO setting in CLI output', () => {

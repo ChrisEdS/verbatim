@@ -8,7 +8,12 @@ import type { Plugin } from 'vite';
 import { DEFAULT_GEMINI_MODEL, GEMINI_CLI_MODELS } from '../src/data/geminiModels';
 import { MAX_INLINE_MB, MAX_JSON_BODY_BYTES } from '../src/data/uploadLimits';
 import { parseCliEnvelope } from '../src/services/geminiCliEnvelope';
-import { buildGeminiCliArgs, isYoloDisabledError, type GeminiApprovalMode } from '../src/services/geminiCliArgs';
+import {
+  buildGeminiCliArgs,
+  isYoloDisabledError,
+  verbatimToolPolicy,
+  type GeminiApprovalMode
+} from '../src/services/geminiCliArgs';
 
 const DEFAULT_MODEL = DEFAULT_GEMINI_MODEL;
 const FALLBACK_MODELS = GEMINI_CLI_MODELS.map(model => model.id);
@@ -143,10 +148,12 @@ async function runGeminiGenerate(body: GenerateBody): Promise<{ json: unknown; m
     const preferred = (body.model || '').trim();
     const models = unique([preferred, ...FALLBACK_MODELS].filter(Boolean));
     let lastError = '';
+    const policyPath = path.join(workDir, 'tools.toml');
+    writeFileSync(policyPath, verbatimToolPolicy(Boolean(includeDir)));
 
     for (const model of models) {
       try {
-        const spawned = await spawnGemini(bin, fullPrompt, model, includeDir);
+        const spawned = await spawnGemini(bin, fullPrompt, model, workDir, policyPath, includeDir);
         const parsed = parseCliEnvelope(spawned.stdout, spawned.stderr);
         return { json: parsed.json, model, raw: parsed.raw };
       } catch (err) {
@@ -166,16 +173,20 @@ function spawnGemini(
   bin: string,
   prompt: string,
   model: string,
+  workDir: string,
+  policyPath: string,
   includeDir?: string
 ): Promise<{ stdout: string; stderr: string }> {
   const modes: GeminiApprovalMode[] = includeDir ? ['auto_edit', 'plan'] : ['plan', 'auto_edit'];
-  return spawnGeminiWithModes(bin, prompt, model, includeDir, modes);
+  return spawnGeminiWithModes(bin, prompt, model, workDir, policyPath, includeDir, modes);
 }
 
 function spawnGeminiWithModes(
   bin: string,
   prompt: string,
   model: string,
+  workDir: string,
+  policyPath: string,
   includeDir: string | undefined,
   modes: GeminiApprovalMode[]
 ): Promise<{ stdout: string; stderr: string }> {
@@ -184,10 +195,10 @@ function spawnGeminiWithModes(
     return Promise.reject(new Error('Gemini CLI ohne Ausgabe.'));
   }
 
-  return spawnGeminiOnce(bin, prompt, model, includeDir, mode).catch(err => {
+  return spawnGeminiOnce(bin, prompt, model, workDir, policyPath, includeDir, mode).catch(err => {
     const message = err instanceof Error ? err.message : String(err);
     if (rest.length && (isYoloDisabledError(message) || /approval|YOLO/i.test(message))) {
-      return spawnGeminiWithModes(bin, prompt, model, includeDir, rest);
+      return spawnGeminiWithModes(bin, prompt, model, workDir, policyPath, includeDir, rest);
     }
     throw err;
   });
@@ -197,17 +208,20 @@ function spawnGeminiOnce(
   bin: string,
   prompt: string,
   model: string,
+  workDir: string,
+  policyPath: string,
   includeDir: string | undefined,
   approvalMode: GeminiApprovalMode
 ): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const args = buildGeminiCliArgs(model, prompt, { includeDir, approvalMode });
+    const args = buildGeminiCliArgs(model, prompt, { includeDir, approvalMode, policyPath });
 
     execFile(
       bin,
       args,
       {
-        cwd: process.env.VERBATIM_CLI_CWD || os.homedir(),
+        // Empty job dir, not the home folder. Home makes the CLI attach a directory listing and search the web.
+        cwd: process.env.VERBATIM_CLI_CWD || workDir,
         env: {
           ...process.env,
           CI: 'true',
