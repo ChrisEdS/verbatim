@@ -8,4 +8,6 @@ Sidebar tab **Prompt-Studio** with Writer, Library, and Tests. Prompts stay in `
 
 Keyboard (while the tab is open): `Mod+S` save, `Mod+Enter` run, `Mod+Shift+C` copy. Execution uses the same AI provider as the rest of the app. Call recordings and transcripts are **not** attached. Sync/tracing is a local adapter (`app/src/services/promptSync.ts`); there is no Langfuse cloud dependency.
 
-**Open points:** GPL subset vs missing repo LICENSE; CLI token counts are often estimated; Langfuse credentials are not wired; Electron builds still need `npm run dev`/`preview` or an API key.
+**Open points:** GPL subset vs missing repo LICENSE; CLI token counts are often estimated; Langfuse credentials are not wired.
+
+The desktop app serves the UI and the local AI bridges at **http://127.0.0.1:4318**. Everyday use: [manual.md](manual.md).
