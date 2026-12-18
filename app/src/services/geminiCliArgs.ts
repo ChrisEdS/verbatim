@@ -33,6 +33,27 @@ const ALWAYS_DENIED_TOOLS = [
 
 const FILE_READ_TOOLS = ['read_file', 'read_many_files', 'list_directory', 'glob', 'grep_search'];
 
+/** Gemini 3 defaults to high thinking, which turns a short Prompt Studio call into a minute of waiting. */
+export function verbatimCliSettings(models: string[]): string {
+  const unique = [...new Set(models.map(model => model.trim()).filter(Boolean))];
+  return JSON.stringify(
+    {
+      modelConfigs: {
+        overrides: unique.map(model => ({
+          match: { model },
+          modelConfig: {
+            generateContentConfig: {
+              thinkingConfig: { thinkingLevel: 'LOW', thinkingBudget: 0 }
+            }
+          }
+        }))
+      }
+    },
+    null,
+    2
+  );
+}
+
 /** Headless calls must answer from the prompt. A wildcard deny leaves an empty tool and the API rejects the request. */
 export function verbatimToolPolicy(allowFileReads: boolean): string {
   const names = allowFileReads ? ALWAYS_DENIED_TOOLS : [...ALWAYS_DENIED_TOOLS, ...FILE_READ_TOOLS];

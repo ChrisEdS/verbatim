@@ -1,3 +1,5 @@
+import { normalizeAiProvider } from '../data/aiProviders';
+import { DEFAULT_GEMINI_MODEL } from '../data/geminiModels';
 import { WRITER_SYSTEM_PROMPT } from '../data/writerSystemPrompt';
 import {
   AppSettings,
@@ -125,6 +127,16 @@ export function parseWriterResult(json: unknown): PromptWriterResult {
   };
 }
 
+function writerExecutionModel(opts: {
+  draft: PromptWriterDraft;
+  appSettings?: AppSettings;
+  model?: string;
+}): string | undefined {
+  const provider = normalizeAiProvider(opts.appSettings?.aiProvider);
+  if (provider === 'gemini-cli') return DEFAULT_GEMINI_MODEL;
+  return opts.model || opts.draft.targetModel || undefined;
+}
+
 export async function runPromptWriter(opts: {
   draft: PromptWriterDraft;
   appSettings?: AppSettings;
@@ -143,7 +155,9 @@ export async function runPromptWriter(opts: {
   const generated = await generateGeminiJson<Record<string, unknown>>({
     settings: opts.appSettings,
     apiKey: opts.apiKey,
-    model: opts.model || opts.draft.targetModel || undefined,
+    // The target model is who the finished prompt is for. Gemini 3's high thinking
+    // made "Prompt erzeugen" sit for over a minute, so the writer itself uses Flash Lite.
+    model: writerExecutionModel(opts),
     systemInstruction: WRITER_SYSTEM_PROMPT,
     userText: buildWriterUserPayload(opts.draft),
     temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.2

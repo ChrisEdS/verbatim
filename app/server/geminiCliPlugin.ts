@@ -11,6 +11,7 @@ import { parseCliEnvelope } from '../src/services/geminiCliEnvelope';
 import {
   buildGeminiCliArgs,
   isYoloDisabledError,
+  verbatimCliSettings,
   verbatimToolPolicy,
   type GeminiApprovalMode
 } from '../src/services/geminiCliArgs';
@@ -149,11 +150,13 @@ async function runGeminiGenerate(body: GenerateBody): Promise<{ json: unknown; m
     const models = unique([preferred, ...FALLBACK_MODELS].filter(Boolean));
     let lastError = '';
     const policyPath = path.join(workDir, 'tools.toml');
+    const settingsPath = path.join(workDir, 'settings.json');
     writeFileSync(policyPath, verbatimToolPolicy(Boolean(includeDir)));
+    writeFileSync(settingsPath, verbatimCliSettings(models));
 
     for (const model of models) {
       try {
-        const spawned = await spawnGemini(bin, fullPrompt, model, workDir, policyPath, includeDir);
+        const spawned = await spawnGemini(bin, fullPrompt, model, workDir, policyPath, settingsPath, includeDir);
         const parsed = parseCliEnvelope(spawned.stdout, spawned.stderr);
         return { json: parsed.json, model, raw: parsed.raw };
       } catch (err) {
@@ -175,10 +178,11 @@ function spawnGemini(
   model: string,
   workDir: string,
   policyPath: string,
+  settingsPath: string,
   includeDir?: string
 ): Promise<{ stdout: string; stderr: string }> {
   const modes: GeminiApprovalMode[] = includeDir ? ['auto_edit', 'plan'] : ['plan', 'auto_edit'];
-  return spawnGeminiWithModes(bin, prompt, model, workDir, policyPath, includeDir, modes);
+  return spawnGeminiWithModes(bin, prompt, model, workDir, policyPath, settingsPath, includeDir, modes);
 }
 
 function spawnGeminiWithModes(
@@ -187,6 +191,7 @@ function spawnGeminiWithModes(
   model: string,
   workDir: string,
   policyPath: string,
+  settingsPath: string,
   includeDir: string | undefined,
   modes: GeminiApprovalMode[]
 ): Promise<{ stdout: string; stderr: string }> {
@@ -195,10 +200,10 @@ function spawnGeminiWithModes(
     return Promise.reject(new Error('Gemini CLI ohne Ausgabe.'));
   }
 
-  return spawnGeminiOnce(bin, prompt, model, workDir, policyPath, includeDir, mode).catch(err => {
+  return spawnGeminiOnce(bin, prompt, model, workDir, policyPath, settingsPath, includeDir, mode).catch(err => {
     const message = err instanceof Error ? err.message : String(err);
     if (rest.length && (isYoloDisabledError(message) || /approval|YOLO/i.test(message))) {
-      return spawnGeminiWithModes(bin, prompt, model, workDir, policyPath, includeDir, rest);
+      return spawnGeminiWithModes(bin, prompt, model, workDir, policyPath, settingsPath, includeDir, rest);
     }
     throw err;
   });
@@ -210,6 +215,7 @@ function spawnGeminiOnce(
   model: string,
   workDir: string,
   policyPath: string,
+  settingsPath: string,
   includeDir: string | undefined,
   approvalMode: GeminiApprovalMode
 ): Promise<{ stdout: string; stderr: string }> {
@@ -227,6 +233,7 @@ function spawnGeminiOnce(
           CI: 'true',
           TERM: 'xterm-256color',
           GEMINI_CLI_TRUST_WORKSPACE: 'true',
+          GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath,
           PATH: `${path.dirname(bin)}:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || ''}`
         },
         timeout: 5 * 60 * 1000,

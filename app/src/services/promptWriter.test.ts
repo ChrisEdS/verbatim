@@ -107,6 +107,31 @@ describe('runPromptWriter', () => {
     expect(body.prompt).not.toMatch(/AIza/);
   });
 
+  it('writes with Flash Lite when Gemini CLI would otherwise think for a minute', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        json: {
+          prompt: 'Rolle: Lektor',
+          techniques: [{ id: 'zero-shot', reason: 'Klar.' }],
+          variables: [],
+          assumptions: [],
+          weaknesses: []
+        }
+      })
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await runPromptWriter({
+      draft: { ...DEFAULT_WRITER_DRAFT, task: 'Texte kürzen', targetModel: 'gemini-3.8-flash' },
+      appSettings: { aiProvider: 'gemini-cli', geminiModel: 'gemini-3.8-flash' } as never,
+      model: 'gemini-3.8-flash'
+    });
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1].body));
+    expect(body.model).toBe('gemini-3.1-flash-lite');
+  });
+
   it('requires a task before calling the model', async () => {
     await expect(runPromptWriter({ draft: DEFAULT_WRITER_DRAFT })).rejects.toThrow('needTask');
   });
