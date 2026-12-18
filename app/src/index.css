@@ -3730,22 +3730,95 @@ select:focus-visible,
 .prompt-studio-details {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md, 10px);
-  padding: 0.2rem 0.8rem 0.7rem;
+  padding: 0.15rem 0.85rem 0.75rem;
   background: var(--bg-muted, rgba(127, 127, 127, 0.06));
   overflow: visible;
 }
 
+.prompt-studio-details:focus,
+.prompt-studio-details:focus-visible,
+.prompt-studio-details > summary:focus {
+  outline: none;
+}
+
 .prompt-studio-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   cursor: pointer;
   font-weight: 600;
   font-size: 0.82rem;
   color: var(--text-secondary);
-  padding: 0.55rem 0;
-  list-style-position: inside;
+  padding: 0.55rem 0.15rem;
+  list-style: none;
+  border-radius: 8px;
+}
+
+.prompt-studio-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.prompt-studio-details > summary::before {
+  content: '';
+  width: 0.38rem;
+  height: 0.38rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg) translateY(-1px);
+  flex-shrink: 0;
+}
+
+.prompt-studio-details[open] > summary::before {
+  transform: rotate(45deg) translateY(-1px);
+}
+
+.prompt-studio-details > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .prompt-studio-details[open] > summary {
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.35rem;
+}
+
+.prompt-studio-details .section-title {
+  font-size: 0.8rem;
+  margin: 0.9rem 0 0.35rem;
+}
+
+.prompt-studio-details > summary + .section-title {
+  margin-top: 0.1rem;
+}
+
+.prompt-studio-details > ul:not(.prompt-studio-version-list),
+.prompt-studio-details > ol {
+  margin: 0;
+  padding-left: 1.15rem;
+}
+
+.prompt-studio-details > ul:not(.prompt-studio-version-list) > li,
+.prompt-studio-details > ol > li {
+  margin-top: 0.4rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.prompt-studio-details > ul:not(.prompt-studio-version-list) > li:first-child,
+.prompt-studio-details > ol > li:first-child {
+  margin-top: 0;
+}
+
+.prompt-studio-details li strong {
+  color: var(--text-primary);
+}
+
+.prompt-studio-details code {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  background: var(--bg-tertiary);
+  border-radius: 4px;
+  padding: 0.05em 0.32em;
 }
 
 .prompt-studio-details-compact {
